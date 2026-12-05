@@ -3,12 +3,15 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { adminApi, adminOrigin, catalogStore } from './admin.mjs';
 import { demoVerification,loopbackPeer,normalizeContacts } from './verification.mjs';
+import { prepareBuyerWorkflow } from './buyer.mjs';
 import { publicContact } from './contact.mjs';
 const assets=new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
   ['/styles.css',['styles.css','text/css; charset=utf-8']],
   ['/contact.js',['contact.js','text/javascript; charset=utf-8']],
   ['/app.js',['app.js','text/javascript; charset=utf-8']],
+  ['/buyer',['buyer.html','text/html; charset=utf-8']],
+  ['/buyer.js',['buyer.js','text/javascript; charset=utf-8']],
   ['/admin',['admin.html','text/html; charset=utf-8']],
   ['/admin/',['admin.html','text/html; charset=utf-8']],
   ['/admin.js',['admin.js','text/javascript; charset=utf-8']],
@@ -58,13 +61,15 @@ export function app(db,{allowedOrigin, rateMax=12, contactEnv,deliverDemo}={}) {
   const quoteRoutes=new Set(['/api/quotes','/api/verification/start','/api/verification/confirm']);
   const demoRequest=req=>verification && loopbackPeer(req) && adminOrigin(req,undefined);
   const products=catalogStore(db);
-  const handleAdmin=adminApi(db,{allowedOrigin});
+  const buyerWorkflow=prepareBuyerWorkflow(db,{demoOrigin:demoRequest,readJson});
+  const handleAdmin=adminApi(db,{allowedOrigin,buyerWorkflow});
   const productName=db.prepare('SELECT name FROM products WHERE id=?');
   const insert=db.prepare('INSERT INTO quotes (id,created_at,company,contact,email,product_id,quantity,unit,destination,message,phone,verified_at,verification_mode,product_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
   return createServer({requestTimeout:12000,headersTimeout:8000,maxHeaderSize:8192},async(req,res)=>{
     const send=(status,payload)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(payload));};
     const path=(req.url || '').split('?')[0];
     try{
+      if(path.startsWith('/api/buyer/'))return await buyerWorkflow.handle(req,res,path,send);
       if(path.startsWith('/api/admin/'))return await handleAdmin(req,res,path,send);
       if((path==='/admin' || path==='/admin/') && !adminOrigin(req,allowedOrigin))
         return send(403,{error:'Admin requires a local or configured HTTPS origin.'});

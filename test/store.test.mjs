@@ -182,3 +182,10 @@ test('legacy SQLite quote history survives and is not marked verified',()=>{
     database(path).close();
   }finally{rmSync(folder,{recursive:true,force:true});}
 });
+
+test('buyer portal data and signup are disabled outside local test mode',async t=>{
+  const {url,call}=await setup(t,{deliverDemo:undefined});
+  assert.equal((await fetch(url+'/buyer')).status,200);
+  assert.equal((await fetch(url+'/api/buyer/quotes')).status,503);
+  assert.equal((await call('/api/buyer/register',{})).status,503);
+});

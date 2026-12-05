@@ -13,6 +13,7 @@ function clearQuoteDetail(){
   quoteDetail.hidden=true;
   $('quote-detail-title').textContent='Quote details';
   $('quote-fields').replaceChildren();
+  $('quote-approval').replaceChildren();
 }
 function clearQuoteList(){
   quoteListVersion++;
@@ -40,7 +41,7 @@ async function readQuote(id){
   const version=detailVersion;
   quoteStatus.textContent='Loading quote details…';
   try{
-    const {quote:q}=await call('quotes/'+encodeURIComponent(id));
+    const {quote:q,approval}=await call('quotes/'+encodeURIComponent(id));
     if(version!==detailVersion || quotes.hidden || workspace.hidden)return;
     quoteStatus.textContent='';
     $('quote-detail-title').textContent='Quote '+q.id;
@@ -51,9 +52,74 @@ async function readQuote(id){
       ...(q.verified_at ? [['Demo check completed',displayTime(q.verified_at)]] : []),
       ['Product',q.product_name],['Quantity',q.quantity+' '+q.unit],['Destination',q.destination],['Notes',q.message || 'None']
     ])fields.append(element('dt',label),element('dd',value));
+    if(approval)renderApproval(q,approval.price);
     quoteDetail.hidden=false;
     $('quote-detail-title').focus();
   }catch(e){if(version===detailVersion && !workspace.hidden)quoteStatus.textContent=e.message;}
+}
+function approvalPreview(result){
+  const preview=element('section');
+  preview.className='approval-preview';
+  preview.append(element('h4','Notification previews · nothing was sent'),element('p','Email to: '+result.emailTo),
+    element('p','Subject: '+result.emailSubject),element('p',result.emailBody));
+  const link=element('a',result.buyerPath.includes('#invite=')?'Open buyer invitation':'Open buyer sign-in');
+  link.href=new URL(result.buyerPath,location.origin);
+  link.target='_blank';link.rel='noopener noreferrer';link.className='secondary';
+  preview.append(link,element('p','SMS to '+result.phoneTo+': '+result.smsBody));
+  return preview;
+}
+function renderApproval(q,price,preview){
+  const panel=$('quote-approval');
+  panel.replaceChildren();
+  panel.append(element('h4','Approve quote · local demo'));
+  const status=element('p');
+  status.setAttribute('role','status');
+  async function run(data,button){
+    button.disabled=true;
+    const version=detailVersion;
+    status.textContent='Preparing notification previews…';
+    try{
+      const result=await call('quotes/'+encodeURIComponent(q.id)+'/approve','POST',data);
+      if(version!==detailVersion||workspace.hidden)return;
+      // Refresh the list badge and detail from persisted values without leaving the quote.
+      const {quote,approval}=await call('quotes/'+encodeURIComponent(q.id));
+      if(version!==detailVersion||workspace.hidden)return;
+      const fields=$('quote-fields');
+      fields.querySelectorAll('dt').forEach(term=>{
+        if(term.textContent==='Status')term.nextElementSibling.textContent=quote.status;
+      });
+      const row=[...quoteList.querySelectorAll('button')].find(node=>node.getAttribute('aria-label')==='View quote '+q.id)?.parentElement;
+      if(row)row.querySelector('small').textContent=displayTime(q.created_at)+' · '+q.quantity+' '+q.unit+' · '+quote.status;
+      renderApproval(quote,approval.price,result);
+      panel.querySelector('.approval-preview a').focus();
+    }catch(error){if(version===detailVersion&&!workspace.hidden)status.textContent=error.message;}
+    finally{button.disabled=false;}
+  }
+  if(price){
+    panel.append(element('p','Approved total: '+price.currency+' '+(price.total_cents/100).toFixed(2)));
+    const terms=element('p',price.terms);terms.className='approval-terms';panel.append(terms);
+    const button=element('button','Prepare fresh previews');button.type='button';button.className='button small secondary-button';
+    button.addEventListener('click',()=>run({action:'new-preview'},button));
+    panel.append(button,element('p','Preparing a fresh invitation invalidates the previous unused link.'));
+  }else if(q.status==='new'){
+    const form=element('form');
+    const total=element('input');
+    total.name='total';total.inputMode='decimal';total.required=true;total.maxLength=10;total.placeholder='1250.00';total.pattern='[0-9]{1,7}([.][0-9]{1,2})?';
+    const currency=element('select');currency.name='currency';currency.setAttribute('aria-label','Currency');
+    for(const unit of ['USD','INR']){const option=element('option',unit);option.value=unit;currency.append(option);}
+    const terms=element('textarea');terms.name='terms';terms.required=true;terms.maxLength=800;terms.rows=3;terms.placeholder='State what the total includes and whether freight, taxes or duties are excluded.';
+    const label=(text,input)=>{const node=element('label',text);node.append(input);return node;};
+    const row=element('div');row.className='grid';row.append(label('Approved total',total),label('Currency',currency));
+    const button=element('button','Approve & prepare previews');button.type='submit';button.className='button';
+    form.append(row,label('Price and delivery terms',terms),button);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();if(button.disabled)return;
+      run(Object.fromEntries(new FormData(form)),button);
+    });
+    panel.append(element('p','Approve only when the total and terms are final. No payment or real notification will be sent.'),form);
+  }
+  panel.append(status);
+  if(preview)panel.append(approvalPreview(preview));
 }
 async function browseQuotes(page){
   clearQuoteList();

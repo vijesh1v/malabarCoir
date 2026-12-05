@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>Buyer account | Malabar Coirs</title>
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/admin.css">
+<script type="module" src="/buyer.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="header"><div class="wrap header-inner">
+<a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a>
+<button class="button small" id="buyer-signout" type="button" hidden>Sign out</button>
+</div></header>
+<main class="admin-main" id="main">
+<div class="admin-hero"><p class="eyebrow">Local buyer demo</p><h1>Buyer account</h1><p>Review your approved quotes. Online payments are not enabled.</p></div>
+<p class="admin-status" id="buyer-status" role="status">Checking buyer access…</p>
+<noscript><p>Enable JavaScript to use the buyer account.</p></noscript>
+<section id="register-panel" class="admin-panel login-panel" hidden>
+<h2>Set your password</h2><p>Use a unique passphrase. Your sign-in email is the address on your quote.</p>
+<form id="buyer-register" method="post" action="/api/buyer/register">
+<label>New password<input name="password" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
+<label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
+<button class="button" type="submit">Create buyer account</button>
+<a class="secondary" href="/buyer">Already have an account? Sign in</a>
+</form></section>
+<section id="buyer-login-panel" class="admin-panel login-panel" hidden>
+<h2>Buyer sign-in</h2><p>For your first sign-in, use the invitation that came with your approved quote.</p>
+<form id="buyer-login" method="post" action="/api/buyer/login">
+<label>Quote email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+<button class="button" type="submit">Sign in</button>
+</form></section>
+<section id="buyer-quotes" class="admin-panel" hidden aria-labelledby="buyer-quotes-title">
+<h2 id="buyer-quotes-title">Your approved quotes</h2><p>No payment has been taken. These are demo quotes only.</p>
+<div id="buyer-quote-list"></div>
+</section>
+</main>
+<footer class="footer"><div class="wrap footer-bottom"><span>Malabar Coirs · Local test build</span><a href="/">Storefront</a></div></footer>
+</body></html>

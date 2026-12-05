@@ -26,6 +26,17 @@ export function database(path) {
       active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
       CHECK((photo_id IS NULL) = (photo IS NULL))
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS demo_approvals (
+      quote_id TEXT PRIMARY KEY REFERENCES quotes(id), total_cents INTEGER NOT NULL CHECK(total_cents>0),
+      currency TEXT NOT NULL CHECK(currency IN ('USD','INR')), terms TEXT NOT NULL, approved_at TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS demo_invites (
+      quote_id TEXT PRIMARY KEY REFERENCES quotes(id), email TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
+      expires_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS demo_buyers (
+      email TEXT PRIMARY KEY, salt TEXT NOT NULL, digest TEXT NOT NULL
+    ) STRICT;
   `);
   // Existing local databases keep their quotes; old records are not marked verified.
   db.exec('BEGIN IMMEDIATE');

@@ -93,7 +93,7 @@ export function catalogStore(db) {
     photo:id=>photoPattern.test(id)?photo.get(id)?.photo:undefined };
 }
 
-export function adminApi(db,{allowedOrigin}={}) {
+export function adminApi(db,{allowedOrigin,buyerWorkflow}={}) {
   const admins=db.prepare('SELECT username, salt, digest, revision FROM catalog_admin WHERE id=1');
   const browse=db.prepare(select+' ORDER BY position,id');
   const lookup=db.prepare(select+' WHERE id=?');
@@ -187,7 +187,16 @@ export function adminApi(db,{allowedOrigin}={}) {
       }
       const id=path.slice('/api/admin/quotes/'.length);
       const quote=id.startsWith('MC-') && photoPattern.test(id.slice(3))?quoteDetail.get(id):null;
-      return quote?send(200,{quote}):send(404,{error:'Quote not found.'});
+      return quote?send(200,{quote,approval:buyerWorkflow?.approvalInfo(req,quote)??null}):send(404,{error:'Quote not found.'});
+    }
+    const approvalPath=/^\/api\/admin\/quotes\/(MC-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path);
+    if(method==='POST' && approvalPath && buyerWorkflow){
+      const input=await json(req,4096);
+      if(input.error)return send(input.error,{error:input.message});
+      if(!sessions.has(current.key) || current.expires<=Date.now() || admins.get()?.revision!==current.revision)
+        return send(401,{error:'Sign in again before approving a quote.'});
+      const result=buyerWorkflow.approve(req,approvalPath[1],input.value);
+      return send(result.status,result.payload);
     }
     if(path==='/api/admin/products' && method==='GET')return send(200,{products:browse.all().map(view)});
     const existingId=path.startsWith('/api/admin/products/')?path.slice('/api/admin/products/'.length):'';

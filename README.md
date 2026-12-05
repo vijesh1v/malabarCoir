@@ -1,13 +1,13 @@
 # Malabar Coirs
 
-Local v0.4 of an English-language B2B coir storefront for U.S. wholesale buyers. The first sales workflow is **request for quote (RFQ)**, not online checkout. Catalog entries and illustrations are samples, not verified supplier listings. The prototype does not send email, collect payment, or quote freight.
+Local v0.5 of an English-language B2B coir storefront for U.S. wholesale buyers. The first sales workflow is **request for quote (RFQ)**, not online checkout. Catalog entries and illustrations are samples, not verified supplier listings. The prototype does not send email, collect payment, or quote freight.
 
 ## Run it
 
 Use Node.js 24 LTS (Node.js 22.13+ also supported). No separate database server is needed. Run npm ci to install the image-processing dependency.
 
 1. Open the project folder in Antigravity or VS Code and run **npm ci**.
-2. For the phase-one local test, run **npm run start:demo**. Open http://127.0.0.1:3000 and fill in a sample email and mobile number, such as `buyer@example.com` and `+12025550123`.
+2. For the local test, run **npm run start:demo**. Open http://127.0.0.1:3000 and fill in a sample email and mobile number, such as `buyer@example.com` and `+12025550123`.
 3. Click **Generate demo codes**. Copy the separate email and phone codes from the server terminal into their corresponding fields, then click **Verify both codes**. The codes expire after five minutes. No email or SMS is sent. Fill out the quote details, give test consent, and submit. Save the `MC-…` reference.
 4. Open http://127.0.0.1:3000/admin and sign in. Choose **Quotes**, then **View quote**. Demo requests are explicitly labeled; older requests are not marked verified and have no phone number. The existing catalog manager is under **Catalog**.
 5. Run **npm test** for the automated checks. You can also inspect local data with **npm run quotes** or **npm run quotes -- MC-...**.
@@ -15,6 +15,16 @@ Use Node.js 24 LTS (Node.js 22.13+ also supported). No separate database server 
 Use **npm start** for browsing without the OTP demo. The buyer quote form fails closed in that mode because no live delivery provider is connected. Do not expose **start:demo** to the Internet, run it behind a reverse proxy, enable it in production, or share its terminal logs. It refuses startup with a non-loopback host, a configured public origin, or `NODE_ENV=production`. To test with a separate database, set `DB_PATH` before both admin setup and app startup. For an existing database, back it up with the app stopped before upgrading.
 
 The SQLite file is created at data/quotes.sqlite and ignored by Git. Do not upload it, environment files, supplier documents, or customer contact information. Production may set PORT, HOST, DB_PATH and PUBLIC_ORIGIN through the hosting service. The default listener accepts connections only from the same device.
+
+## Quote approval and buyer invitation (Phase 2)
+
+1. Submit a new demo quote after verifying both codes. Sign in to **Admin → Quotes** and open its reference.
+2. Enter a single approved total in USD or INR and state what it includes or excludes, especially freight, taxes, and duties. Select **Approve & prepare previews**. Older unverified quotes are not eligible. The approved price cannot be edited in this demo.
+3. Review the email and SMS previews in the admin panel. No messages are sent. Select **Open buyer invitation** to try the email link. The SMS only tells the buyer to check their email.
+4. Set a new buyer password. No password is issued by the seller or shared in email. The buyer sees the approved quote total and terms. On later visits to `/buyer`, sign in with the email from the quote and the password the buyer chose.
+5. An unused invitation expires after 24 hours. **Prepare fresh previews** replaces the previous unused invite. Existing accounts receive a sign-in link instead of a new-password link.
+
+This workflow is available only with `npm run start:demo`. Demo accounts and approvals are stored locally and must not be imported into a live environment. Live notifications, checkout, payment status, and shipping are not enabled. The planned next step is hosted checkout through a payment provider, with payment status updated from verified provider events rather than the browser redirect.
 
 ## Website contact links
 
@@ -41,7 +51,7 @@ Use the WhatsApp number with the country code and no spaces or dashes. Use direc
 
 The three existing products seed automatically into the database. Existing quotes remain intact. Products, resized WebP photos and admin password hashes are saved in the ignored SQLite file, never committed to Git. Syncing the source does not sync catalog data. Back up the database before changes you need to preserve. Do not publish or share the database.
 
-The admin uses a salted scrypt password hash, short-lived server-side sessions, an HttpOnly SameSite cookie, request-origin and CSRF checks, and login throttling. The local app binds to loopback by default. For a hosted deployment, use HTTPS and an explicit PUBLIC_ORIGIN, review access and backups, and use persistent storage; this version is not deployed. Live email and SMS delivery must be configured and checked before launch. Contact verification confirms control of those channels, not buyer identity or business legitimacy. Quote pricing and approval emails, buyer sign-in, payment, and shipping updates are intentionally not part of this release.
+The admin uses a salted scrypt password hash, short-lived server-side sessions, an HttpOnly SameSite cookie, request-origin and CSRF checks, and login throttling. The local app binds to loopback by default. For a hosted deployment, use HTTPS and an explicit PUBLIC_ORIGIN, review access and backups, and use persistent storage; this version is not deployed. Live email and SMS delivery must be configured and checked before launch. Contact verification confirms control of those channels, not buyer identity or business legitimacy. Seller approval and buyer sign-in are local demos. Real approval notifications, payment, and shipping updates are not part of this release.
 
 ## Map of the code
 
