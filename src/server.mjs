@@ -1,0 +1,88 @@
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { catalog } from './catalog.mjs';
+const assets=new Map([
+  ['/', ['index.html','text/html; charset=utf-8']],
+  ['/styles.css',['styles.css','text/css; charset=utf-8']],
+  ['/app.js',['app.js','text/javascript; charset=utf-8']],
+  ['/coir.svg',['coir.svg','image/svg+xml']]
+].map(([route,[name,mime]])=>[route,{body:readFileSync(new URL('../public/'+name,import.meta.url)),mime}]));
+const headers={
+  'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
+  'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'Permissions-Policy':'camera=(), microphone=(), geolocation=()','Cache-Control':'no-store'
+};
+const ids=new Set(catalog.map(p=>p.id));
+const units=new Set(['pieces','cartons','kilograms','pallets']);
+function validate(value) {
+  if(!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const limits={company:120,contact:100,email:254,productId:55,unit:20,destination:120,message:1200};
+  const result={};
+  for(const [field,max] of Object.entries(limits)){
+    const raw=value[field] ?? '';
+    if(typeof raw!=='string') return null;
+    const v=raw.trim();
+    if(v.length>max || (!v && field!=='message') || (field!=='message' && /[\x00-\x1f\x7f]/.test(v))) return null;
+    result[field]=v;
+  }
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.email) || !ids.has(result.productId) || !units.has(result.unit)) return null;
+  const q=value.quantity;
+  if(!Number.isSafeInteger(q) || q<1 || q>1000000) return null;
+  if(value.consent!==true) return null;
+  result.quantity=q;
+  return result;
+}
+async function readJson(req) {
+  const chunks=[];
+  let size=0;
+  for await(const chunk of req.iterator({destroyOnReturn:false})){
+    size+=chunk.length;
+    if(size>8192){req.resume();return {oversize:true};}
+    chunks.push(chunk);
+  }
+  try{return {body:JSON.parse(Buffer.concat(chunks).toString('utf8'))};}
+  catch{return {};}
+}
+export function app(db,{allowedOrigin, rateMax=12}={}) {
+  const windows=new Map();
+  const insert=db.prepare('INSERT INTO quotes (id,created_at,company,contact,email,product_id,quantity,unit,destination,message) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  return createServer({requestTimeout:12000,headersTimeout:8000,maxHeaderSize:8192},async(req,res)=>{
+    const send=(status,payload)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(payload));};
+    const path=(req.url || '').split('?')[0];
+    try{
+      if((req.method==='GET'||req.method==='HEAD') && assets.has(path)){
+        const {body,mime}=assets.get(path);
+        res.writeHead(200,{...headers,'Content-Type':mime,'Content-Length':body.length});
+        return res.end(req.method==='HEAD'?undefined:body);
+      }
+      if(req.method==='GET' && path==='/api/products')return send(200,{products:catalog});
+      if(req.method==='GET' && path==='/health'){
+        db.prepare('SELECT 1').get();
+        return send(200,{status:'ok'});
+      }
+      if(path!=='/api/quotes' || req.method!=='POST')return send(404,{error:'Not found.'});
+      const origin=req.headers.origin;
+      const expected=allowedOrigin || 'http://'+req.headers.host;
+      if(req.headers['sec-fetch-site']==='cross-site' || (origin && origin!==expected))return send(403,{error:'Request origin not allowed.'});
+      if(req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json')return send(415,{error:'Send JSON.'});
+      if(Number(req.headers['content-length'])>8192){req.resume();return send(413,{error:'Request is too large.'});}
+      const now=Date.now(), ip=req.socket.remoteAddress || 'unknown';
+      for(const [key,item] of windows) if(item.until<=now)windows.delete(key);
+      const entry=windows.get(ip) || {count:0,until:now+600000};
+      if(entry.count>=rateMax || (!windows.has(ip) && windows.size>=2000))return send(429,{error:'Too many requests. Try again later.'});
+      entry.count++;windows.set(ip,entry);
+      const input=await readJson(req);
+      if(input.oversize)return send(413,{error:'Request is too large.'});
+      const q=validate(input.body);
+      if(!q)return send(400,{error:'Check your contact details, product, quantity and consent.'});
+      const id='MC-'+randomUUID();
+      insert.run(id,new Date().toISOString(),q.company,q.contact,q.email,q.productId,q.quantity,q.unit,q.destination,q.message);
+      return send(201,{reference:id});
+    }catch{
+      console.error('Request failed:',req.method,path.startsWith('/api/')?'API route':'site route');
+      if(!res.headersSent)send(500,{error:'Unable to complete the request. Try again later.'});
+      else res.end();
+    }
+  });
+}
