@@ -13,7 +13,7 @@
 <button class="button small" id="buyer-signout" type="button" hidden>Sign out</button>
 </div></header>
 <main class="admin-main" id="main">
-<div class="admin-hero"><p class="eyebrow">Local buyer demo</p><h1>Buyer account</h1><p>Review your approved quotes. Online payments are not enabled.</p></div>
+<div class="admin-hero"><p class="eyebrow">Local buyer demo</p><h1>Buyer account</h1><p>Find your quotes, review approved totals and try the demo checkout.</p></div>
 <p class="admin-status" id="buyer-status" role="status">Checking buyer access…</p>
 <noscript><p>Enable JavaScript to use the buyer account.</p></noscript>
 <section id="register-panel" class="admin-panel login-panel" hidden>
@@ -32,8 +32,13 @@
 <button class="button" type="submit">Sign in</button>
 </form></section>
 <section id="buyer-quotes" class="admin-panel" hidden aria-labelledby="buyer-quotes-title">
-<h2 id="buyer-quotes-title">Your approved quotes</h2><p>No payment has been taken. These are demo quotes only.</p>
+<h2 id="buyer-quotes-title">My Orders</h2><p>See the quotes linked to this account. Demo checkout does not charge any money.</p>
 <div id="buyer-quote-list"></div>
+<div class="panel-actions buyer-pages">
+<button class="button small secondary-button" type="button" id="orders-prev" hidden>Previous</button>
+<span id="orders-page" role="status"></span>
+<button class="button small secondary-button" type="button" id="orders-next" hidden>Next</button>
+</div>
 </section>
 </main>
 <footer class="footer"><div class="wrap footer-bottom"><span>Malabar Coirs · Local test build</span><a href="/">Storefront</a></div></footer>

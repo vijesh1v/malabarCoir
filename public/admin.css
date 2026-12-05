@@ -47,3 +47,10 @@ input::file-selector-button{font:inherit;color:var(--pine);background:#e7eddd;bo
 .approval-terms { white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-preview { border: 1px solid var(--line); border-radius: .55rem; background: var(--white); padding: .9rem; margin-top: .85rem; }
 .approval-preview h4:first-child { margin-top: 0; }
+.order-title { display: flex; justify-content: space-between; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.order-badge { border-radius: 2rem; padding: .2rem .65rem; background: #e7eddd; color: var(--pine); font-size: .85rem; font-weight: 700; }
+.order-badge.is-paid { background: #c8e4a8; }
+.buyer-pages { margin-top: .9rem; align-items: center; }
+.buyer-pages [role=status]:empty { display: none; }
+.checkout-panel { max-width: 700px; }
+.checkout-panel h2 { margin-top: .4rem; }

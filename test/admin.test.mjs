@@ -199,3 +199,72 @@ test('approve a verified quote, preview notifications, and redeem a single-use b
   assert.equal(detail.quote.status,'approved');
   assert.equal(detail.approval.price.total_cents,125099);
 });
+
+test('demo checkout is buyer-scoped, uses the approved amount, and records at most one payment',async t=>{
+  const {db,get,post,login,verify}=await setup(t);
+  await setAdmin(db,'admin',passphrase);
+  const admin=await login();
+  async function seed(email,phone,approve=true){
+    const quote={company:'Sample Buyer',contact:'Example',email,phone,productId:'door-mats',
+      quantity:250,unit:'pieces',destination:'Newark, NJ, United States',consent:true};
+    const made=await post('/api/quotes',{...quote,challengeId:await verify(quote)});
+    assert.equal(made.status,201);
+    const {reference}=await made.json();
+    if(!approve)return {reference};
+    const result=await post('/api/admin/quotes/'+reference+'/approve',
+      {total:'1499.95',currency:'USD',terms:'Goods only.'},admin);
+    assert.equal(result.status,201);
+    const {buyerPath}=await result.json();
+    const token=new URLSearchParams(buyerPath.split('#')[1]).get('invite');
+    const created=await post('/api/buyer/register',{token,password:'Distinct example buyer passphrase!'});
+    assert.equal(created.status,201);
+    return {reference,buyer:{Cookie:created.headers.get('set-cookie').split(';')[0]}};
+  }
+  const alice=await seed('alice@example.com','+12025550121');
+  const bob=await seed('bob@example.com','+12025550122');
+  // Seed an additional waiting quote to verify that My Orders shows pre-approval requests too.
+  const awaitingId='MC-11111111-1111-4111-8111-111111111111';
+  db.prepare(`INSERT INTO quotes(id,created_at,company,contact,email,product_id,quantity,unit,destination,message,verification_mode)
+      VALUES (?,?,'Sample Buyer','Example','alice@example.com','door-mats',15,'pieces','Newark','Local test','local-demo')`).run(awaitingId,new Date().toISOString());
+  const path='/api/buyer/checkout';
+  const newAttempt=(who,quoteId=who.reference)=>post(path,{quoteId,total_cents:1,currency:'INR'},who.buyer);
+  const readOrders=async who=>(await (await get('/api/buyer/quotes',who.buyer)).json()).quotes;
+  assert.equal((await post(path,{quoteId:alice.reference})).status,401);
+  assert.equal((await newAttempt(bob,alice.reference)).status,404);
+  assert.equal((await newAttempt(alice,awaitingId)).status,404);
+  assert((await readOrders(alice)).some(q=>q.id===awaitingId&&q.status==='new'));
+  assert(!(await readOrders(bob)).some(q=>q.id===alice.reference));
+  assert.equal((await get('/api/buyer/quotes?page=-1',alice.buyer)).status,400);
+
+  const concurrent=await Promise.all([newAttempt(alice),newAttempt(alice)]);
+  assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,201]);
+  const [initial,duplicate]=await Promise.all(concurrent.map(r=>r.json()));
+  assert.equal(initial.checkoutPath,duplicate.checkoutPath);
+  const attempt=payload=>path+'/'+new URL(payload.checkoutPath,'http://127.0.0.1').searchParams.get('session');
+  const session=attempt(initial);
+  assert.equal((await get(session,bob.buyer)).status,404);
+  assert.equal((await get(session)).status,401);
+  const summary=(await (await get(session,alice.buyer)).json()).checkout;
+  assert.equal(summary.total_cents,149995);assert.equal(summary.currency,'USD');
+  assert.equal((await post(session+'/simulate',{outcome:'paid'},bob.buyer)).status,404);
+  assert.equal((await post(session+'/simulate',{outcome:'paid'},{...alice.buyer,Origin:'https://outside.example'})).status,403);
+  const simulate=(url,outcome)=>post(url+'/simulate',{outcome,total_cents:1,currency:'INR'},alice.buyer);
+  assert.equal((await simulate(session,'failed')).status,200);
+  assert.equal((await simulate(session,'paid')).status,409);
+  assert.equal((await readOrders(alice)).find(q=>q.id===alice.reference).payment_status,'failed');
+  const retry=await newAttempt(alice);assert.equal(retry.status,201);
+  const second=attempt(await retry.json());assert.notEqual(second,session);
+  assert.equal((await simulate(second,'cancelled')).status,200);
+  const last=attempt(await (await newAttempt(alice)).json());
+  const success=await simulate(last,'paid');
+  const paid=(await success.json()).checkout;
+  assert.equal(paid.status,'paid');assert.equal(paid.total_cents,149995);assert.ok(paid.finished_at);
+  assert.equal((await simulate(last,'paid')).status,200);
+  assert.equal((await simulate(last,'cancelled')).status,409);
+  assert.equal((await newAttempt(alice)).status,409);
+  assert.equal(db.prepare("SELECT count(*) n FROM demo_checkouts WHERE quote_id=? AND status='paid'").get(alice.reference).n,1);
+  const seller=(await (await get('/api/admin/quotes/'+alice.reference,admin)).json()).quote;
+  const buyer=(await readOrders(alice)).find(q=>q.id===alice.reference);
+  assert.equal(seller.payment_status,'paid');assert.equal(buyer.payment_status,'paid');
+  assert.equal(seller.payment_reference,buyer.payment_reference);assert.ok(buyer.paid_at);
+});

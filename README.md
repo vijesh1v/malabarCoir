@@ -1,6 +1,6 @@
 # Malabar Coirs
 
-Local v0.5 of an English-language B2B coir storefront for U.S. wholesale buyers. The first sales workflow is **request for quote (RFQ)**, not online checkout. Catalog entries and illustrations are samples, not verified supplier listings. The prototype does not send email, collect payment, or quote freight.
+Local v0.6 of an English-language B2B coir storefront for U.S. wholesale buyers. The first sales workflow is **request for quote (RFQ)**, not online checkout. Catalog entries and illustrations are samples, not verified supplier listings. The prototype does not send email, collect payment, or quote freight.
 
 ## Run it
 
@@ -24,7 +24,16 @@ The SQLite file is created at data/quotes.sqlite and ignored by Git. Do not uplo
 4. Set a new buyer password. No password is issued by the seller or shared in email. The buyer sees the approved quote total and terms. On later visits to `/buyer`, sign in with the email from the quote and the password the buyer chose.
 5. An unused invitation expires after 24 hours. **Prepare fresh previews** replaces the previous unused invite. Existing accounts receive a sign-in link instead of a new-password link.
 
-This workflow is available only with `npm run start:demo`. Demo accounts and approvals are stored locally and must not be imported into a live environment. Live notifications, checkout, payment status, and shipping are not enabled. The planned next step is hosted checkout through a payment provider, with payment status updated from verified provider events rather than the browser redirect.
+This workflow is available only with `npm run start:demo`. Demo accounts and approvals are stored locally and must not be imported into a live environment. Live notifications, live checkout, and shipping are not enabled. The demo checkout below does not connect to a payment provider.
+
+## My Orders and demo checkout (Phase 3)
+
+1. Use an existing buyer account or approve a verified demo quote and follow its invitation. Returning buyers can sign in at http://127.0.0.1:3000/buyer.
+2. **My Orders** lists quotes belonging to that buyer, including requests awaiting approval. Open **Pay now (demo)** on an approved quote. The checkout simulator reads the approved amount and currency from the server, not the browser.
+3. Choose **Simulate failed payment**, **Cancel demo checkout**, or **Simulate successful payment**. Failed or cancelled checkouts can be retried from My Orders. A paid quote cannot be paid again.
+4. Return to **My Orders** to see the reference and demo status. Refresh **Admin → Quotes** and open the same quote to see the matching demo status and reference.
+
+No card details, real charges, provider credentials, or payment webhooks are involved. The simulator is limited to the loopback-only `npm run start:demo` mode. Do not publish demo data. In production, use a provider-hosted payment page and grant **Paid** only after authenticated provider confirmation of the expected amount, currency and order.
 
 ## Website contact links
 

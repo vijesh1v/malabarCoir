@@ -188,4 +188,6 @@ test('buyer portal data and signup are disabled outside local test mode',async t
   assert.equal((await fetch(url+'/buyer')).status,200);
   assert.equal((await fetch(url+'/api/buyer/quotes')).status,503);
   assert.equal((await call('/api/buyer/register',{})).status,503);
+  assert.equal((await call('/api/buyer/checkout',{})).status,503);
+  assert.equal((await fetch(url+'/checkout.js')).status,200);
 });

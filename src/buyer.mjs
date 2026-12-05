@@ -1,5 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { prepareCheckout,latestPaymentJoin,paymentFields } from './checkout.mjs';
 
 const derive=promisify(scrypt);
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -29,9 +30,11 @@ export function prepareBuyerWorkflow(db,{demoOrigin,readJson}){
   const invite=db.prepare('SELECT i.email,i.expires_at FROM demo_invites i JOIN quotes q ON q.id=i.quote_id WHERE i.digest=? AND q.status=\'approved\' AND q.verification_mode=\'local-demo\'');
   const putInvite=db.prepare('INSERT INTO demo_invites(quote_id,email,digest,expires_at) VALUES (?,?,?,?) ON CONFLICT(quote_id) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at');
   const removeInvites=db.prepare('DELETE FROM demo_invites WHERE email=?');
-  const mine=db.prepare(`SELECT q.id,q.product_name,q.quantity,q.unit,q.destination,a.total_cents,a.currency,a.terms,a.approved_at
-    FROM quotes q JOIN demo_approvals a ON q.id=a.quote_id
-    WHERE q.email=? AND q.verification_mode='local-demo' AND q.status='approved' ORDER BY a.approved_at DESC,q.id DESC LIMIT 100`);
+  const checkout=prepareCheckout(db);
+  const mine=db.prepare(`SELECT q.id,q.status,q.created_at,q.company,q.contact,q.message,q.quantity,q.unit,q.destination,
+    COALESCE(q.product_name,p.name,q.product_id) AS product_name,a.total_cents,a.currency,a.terms,a.approved_at,`+paymentFields+`
+    FROM quotes q LEFT JOIN demo_approvals a ON q.id=a.quote_id LEFT JOIN products p ON p.id=q.product_id `+latestPaymentJoin+`
+    WHERE q.email=? AND q.verification_mode='local-demo' ORDER BY q.created_at DESC,q.id DESC LIMIT ? OFFSET ?`);
   const sessions=new Map(), limits=new Map(), dummySalt=random();
   let busy=0;
 
@@ -111,8 +114,28 @@ export function prepareBuyerWorkflow(db,{demoOrigin,readJson}){
        (req.method==='POST' && received!==origin))return send(403,{error:'Request origin not allowed.'});
     const current=session(req);
     if(req.method==='GET' && path==='/api/buyer/session')return send(200,{authenticated:!!current});
-    if(req.method==='GET' && path==='/api/buyer/quotes')
-      return current?send(200,{quotes:mine.all(current.email)}):send(401,{error:'Sign in first.'});
+    if(req.method==='GET' && path==='/api/buyer/quotes'){
+      if(!current)return send(401,{error:'Sign in first.'});
+      const raw=new URL(req.url,origin).searchParams.get('page')??'1';
+      if(!/^[1-9]\d{0,4}$/.test(raw))return send(400,{error:'Invalid orders page.'});
+      const page=Number(raw), rows=mine.all(current.email,26,(page-1)*25);
+      return send(200,{quotes:rows.slice(0,25),page,hasNext:rows.length>25});
+    }
+    if(path==='/api/buyer/checkout'||path.startsWith('/api/buyer/checkout/')){
+      if(!current)return send(401,{error:'Sign in first.'});
+      let body={};
+      if(req.method==='POST'){
+        if(req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json')return send(415,{error:'Send JSON.'});
+        if(Number(req.headers['content-length'])>8192){req.resume();return send(413,{error:'Request is too large.'});}
+        const input=await readJson(req);
+        if(input.oversize)return send(413,{error:'Request is too large.'});
+        if(!input.body||typeof input.body!=='object'||Array.isArray(input.body))return send(400,{error:'Enter valid checkout details.'});
+        if(session(req)!==current)return send(401,{error:'Sign in again.'});
+        body=input.body;
+      }
+      const response=checkout.action(req.method,path,body,current.email);
+      return send(response.status,response.payload);
+    }
     if(req.method==='POST' && path==='/api/buyer/logout'){
       const key=sessionKey(req);if(key)sessions.delete(key);
       res.setHeader('Set-Cookie',cookie+'=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');

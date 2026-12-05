@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
+import { latestPaymentJoin,paymentFields } from './checkout.mjs';
 
 const derive = promisify(scrypt);
 const lifetime = 4 * 60 * 60 * 1000;
@@ -100,8 +101,8 @@ export function adminApi(db,{allowedOrigin,buyerWorkflow}={}) {
   const add=db.prepare('INSERT INTO products (id,category,name,description,badge,photo_id,photo,position) VALUES (?,?,?,?,?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM products))');
   const change=db.prepare('UPDATE products SET category=?, name=?, description=?, badge=?, active=?, photo_id=COALESCE(?,photo_id), photo=COALESCE(?,photo) WHERE id=?');
   const quotePageSize=25;
-  const quoteFields='q.id,q.created_at,q.status,q.company,q.product_id,q.quantity,q.unit,q.verification_mode,COALESCE(q.product_name,p.name,q.product_id) AS product_name';
-  const quoteJoin=' FROM quotes q LEFT JOIN products p ON p.id=q.product_id';
+  const quoteFields='q.id,q.created_at,q.status,q.company,q.product_id,q.quantity,q.unit,q.verification_mode,COALESCE(q.product_name,p.name,q.product_id) AS product_name,'+paymentFields;
+  const quoteJoin=' FROM quotes q LEFT JOIN products p ON p.id=q.product_id'+latestPaymentJoin;
   const quoteList=db.prepare('SELECT '+quoteFields+quoteJoin+' ORDER BY q.created_at DESC,q.id DESC LIMIT ? OFFSET ?');
   const quoteDetail=db.prepare('SELECT '+quoteFields+',q.contact,q.email,q.phone,q.verified_at,q.destination,q.message'+quoteJoin+' WHERE q.id=?');
   const sessions=new Map(), attempts=new Map();

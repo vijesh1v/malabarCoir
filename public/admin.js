@@ -35,6 +35,9 @@ function displayTime(raw){
   const date=new Date(raw);
   return raw && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'Not available';
 }
+const paymentLabel=q=>({
+  paid:'Paid (demo)',pending:'Checkout started (demo)',failed:'Payment failed (demo)',cancelled:'Checkout cancelled (demo)'
+}[q.payment_status]??(q.status==='approved'?'Awaiting demo payment':'Not payable yet'));
 const verificationLabel=q=>q.verification_mode==='local-demo'?'Local demo only (no email or SMS sent)':'Not verified';
 async function readQuote(id){
   clearQuoteDetail();
@@ -47,7 +50,9 @@ async function readQuote(id){
     $('quote-detail-title').textContent='Quote '+q.id;
     const fields=$('quote-fields');
     for(const [label,value] of [
-      ['Received',displayTime(q.created_at)],['Status',q.status],['Company',q.company],['Contact',q.contact],
+      ['Received',displayTime(q.created_at)],['Status',q.status],['Payment status',paymentLabel(q)],
+      ...(q.paid_at?[['Demo paid at',displayTime(q.paid_at)],['Demo payment reference',q.payment_reference]]:[]),
+      ['Company',q.company],['Contact',q.contact],
       ['Email',q.email],['Phone',q.phone ?? 'Not collected'],['Verification',verificationLabel(q)],
       ...(q.verified_at ? [['Demo check completed',displayTime(q.verified_at)]] : []),
       ['Product',q.product_name],['Quantity',q.quantity+' '+q.unit],['Destination',q.destination],['Notes',q.message || 'None']
@@ -87,9 +92,14 @@ function renderApproval(q,price,preview){
       const fields=$('quote-fields');
       fields.querySelectorAll('dt').forEach(term=>{
         if(term.textContent==='Status')term.nextElementSibling.textContent=quote.status;
+        if(term.textContent==='Payment status')term.nextElementSibling.textContent=paymentLabel(quote);
       });
       const row=[...quoteList.querySelectorAll('button')].find(node=>node.getAttribute('aria-label')==='View quote '+q.id)?.parentElement;
-      if(row)row.querySelector('small').textContent=displayTime(q.created_at)+' · '+q.quantity+' '+q.unit+' · '+quote.status;
+      if(row){
+        const [state,payment]=row.querySelectorAll('small');
+        state.textContent=displayTime(q.created_at)+' · '+q.quantity+' '+q.unit+' · '+quote.status;
+        payment.textContent=paymentLabel(quote);
+      }
       renderApproval(quote,approval.price,result);
       panel.querySelector('.approval-preview a').focus();
     }catch(error){if(version===detailVersion&&!workspace.hidden)status.textContent=error.message;}
@@ -136,7 +146,7 @@ async function browseQuotes(page){
       const li=element('li'), info=element('div');
       info.append(element('strong',q.company+' · '+q.product_name),
         element('small',displayTime(q.created_at)+' · '+q.quantity+' '+q.unit+' · '+q.status),
-        element('small',q.id+' · '+verificationLabel(q)));
+        element('small',paymentLabel(q)),element('small',q.id+' · '+verificationLabel(q)));
       const open=element('button','View quote');
       open.type='button';open.className='button small secondary-button';
       open.setAttribute('aria-label','View quote '+q.id);

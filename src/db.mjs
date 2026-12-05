@@ -37,6 +37,15 @@ export function database(path) {
     CREATE TABLE IF NOT EXISTS demo_buyers (
       email TEXT PRIMARY KEY, salt TEXT NOT NULL, digest TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS demo_checkouts (
+      id TEXT PRIMARY KEY, quote_id TEXT NOT NULL REFERENCES demo_approvals(quote_id),
+      total_cents INTEGER NOT NULL CHECK(total_cents>0), currency TEXT NOT NULL CHECK(currency IN ('USD','INR')),
+      status TEXT NOT NULL CHECK(status IN ('pending','paid','failed','cancelled')),
+      created_at TEXT NOT NULL, finished_at TEXT,
+      CHECK((status='pending')=(finished_at IS NULL))
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS demo_checkouts_quote_idx ON demo_checkouts(quote_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS demo_one_open_or_paid_idx ON demo_checkouts(quote_id) WHERE status IN ('pending','paid');
   `);
   // Existing local databases keep their quotes; old records are not marked verified.
   db.exec('BEGIN IMMEDIATE');

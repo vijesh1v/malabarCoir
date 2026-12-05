@@ -1,6 +1,9 @@
 const $=id=>document.getElementById(id);
 const register=$('buyer-register'), login=$('buyer-login'), list=$('buyer-quote-list');
 const state=$('buyer-status'), signout=$('buyer-signout');
+const prev=$('orders-prev'),next=$('orders-next'),ordersPage=$('orders-page');
+let pageNumber=1,listVersion=0;
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 let token=new URLSearchParams(location.hash.slice(1)).get('invite');
 if(location.hash)history.replaceState(null,'',location.pathname);
 const say=value=>state.textContent=value;
@@ -10,7 +13,7 @@ function el(tag,text){
 function show(panel){
   for(const id of ['register-panel','buyer-login-panel','buyer-quotes'])$(id).hidden=id!==panel;
   signout.hidden=panel!=='buyer-quotes';
-  if(panel!=='buyer-quotes')list.replaceChildren();
+  if(panel!=='buyer-quotes'){listVersion++;list.replaceChildren();}
 }
 async function api(route,body){
   const opts=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
@@ -19,18 +22,52 @@ async function api(route,body){
   if(!r.ok)throw Object.assign(new Error(data.error||'Could not complete your request.'),{status:r.status});
   return data;
 }
-async function loadQuotes(){
-  const {quotes}=await api('quotes');
+const paymentLabels={
+  pending:'Checkout started (demo)',paid:'Paid (demo)',failed:'Payment failed (demo)',cancelled:'Checkout cancelled (demo)'
+};
+function date(value){return new Date(value).toLocaleString();}
+async function loadQuotes(page=1){
+  const version=++listVersion;
+  const {quotes,hasNext}=await api('quotes?page='+page);
+  if(version!==listVersion)return;
   list.replaceChildren();
   for(const q of quotes){
     const item=el('article');item.className='quote-detail';
-    item.append(el('h3',q.id),el('p',q.product_name+' · '+q.quantity+' '+q.unit+' · '+q.destination));
-    item.append(el('strong','Approved total: '+q.currency+' '+(q.total_cents/100).toFixed(2)));
-    const terms=el('p',q.terms);terms.className='approval-terms';item.append(terms);list.append(item);
+    const title=el('div');title.className='order-title';
+    const badge=el('span',q.status==='approved'?(paymentLabels[q.payment_status]||'Approved · awaiting payment'):'Awaiting seller approval');
+    badge.className='order-badge'+(q.payment_status==='paid'?' is-paid':'');
+    title.append(el('h3',q.id),badge);
+    item.append(title,el('p',q.product_name+' · '+q.quantity+' '+q.unit));
+    const details=el('dl');
+    for(const [k,v] of [
+      ['Submitted',date(q.created_at)],['Company',q.company],['Contact',q.contact],['Delivery destination',q.destination],
+      ['Request notes',q.message||'None'],
+      ...(q.approved_at?[['Approved',date(q.approved_at)],['Approved total',q.currency+' '+(q.total_cents/100).toFixed(2)],['Price and delivery terms',q.terms]]:[]),
+      ...(q.paid_at?[['Demo payment recorded',date(q.paid_at)],['Demo payment reference',q.payment_reference]]:[])
+    ])details.append(el('dt',k),el('dd',v));
+    item.append(details);
+    if(q.status==='approved'&&q.approved_at&&q.payment_status!=='paid'){
+      const button=el('button',q.payment_status==='pending'?'Resume demo checkout':q.payment_status?'Retry demo payment':'Pay now (demo)');
+      button.className='button small';button.type='button';
+      button.addEventListener('click',async()=>{
+        button.disabled=true;say('Opening demo checkout…');
+        try{const dest=await api('checkout',{quoteId:q.id});location.assign(dest.checkoutPath);}
+        catch(error){say(error.message);button.disabled=false;}
+      });
+      item.append(button);
+    }
+    list.append(item);
   }
-  if(!quotes.length)list.append(el('p','No approved quotes yet.'));
+  if(!quotes.length)list.append(el('p',page===1?'No orders yet.':'No orders on this page.'));
+  pageNumber=page;prev.hidden=page===1;next.hidden=!hasNext;
+  ordersPage.textContent=hasNext||page>1?'Page '+page:'';
   show('buyer-quotes');say('');
 }
+function turnPage(page){
+  loadQuotes(page).catch(error=>say(error.message));
+}
+prev.addEventListener('click',()=>turnPage(Math.max(1,pageNumber-1)));
+next.addEventListener('click',()=>turnPage(pageNumber+1));
 function onSubmit(form,route,makeBody){
   form.addEventListener('submit',async e=>{
     e.preventDefault();
