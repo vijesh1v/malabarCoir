@@ -4,7 +4,7 @@ const form=document.querySelector('#quote-form');
 const submit=form.querySelector('button[type=submit]');
 const state=document.querySelector('#form-state');
 const picker=form.elements.namedItem('productId');
-const filters=[...document.querySelectorAll('[data-filter]')];
+const filters=document.querySelector('#filters');
 let products=[];
 function el(tag,value,className){
   const node=document.createElement(tag);
@@ -14,13 +14,18 @@ function el(tag,value,className){
 }
 function render(filter) {
   catalogEl.replaceChildren();
-  const shown=products.filter(p=>filter==='all'||filter===p.category);
+  const shown=products.filter(p=>filter===null||filter===p.category);
   catalogState.textContent=shown.length+' '+(shown.length===1?'product':'products');
   for(const p of shown){
     const card=el('article',null,'card');
-    const graphic=el('div',null,'product-art '+p.image);
-    graphic.setAttribute('aria-hidden','true');
-    graphic.append(el('i'));
+    const graphic=el('div',null,'product-art '+(p.image||''));
+    if(p.photoUrl){
+      const img=el('img');img.src=p.photoUrl;img.alt='';img.loading='lazy';img.decoding='async';
+      graphic.append(img);
+    }else{
+      graphic.setAttribute('aria-hidden','true');
+      graphic.append(el('i'));
+    }
     const body=el('div',null,'card-body');
     const link=el('a','Request quote','secondary');
     link.href='#quote';link.setAttribute('aria-label','Request a quote for '+p.name);
@@ -29,17 +34,24 @@ function render(filter) {
     card.append(graphic,body);catalogEl.append(card);
   }
 }
-for(const button of filters)button.addEventListener('click',()=>{
-  for(const b of filters)b.setAttribute('aria-pressed',String(b===button));
-  if(products.length)render(button.dataset.filter);
-});
+function renderFilters(){
+  for(const [i,category] of [null,...new Set(products.map(p=>p.category))].entries()){
+    const button=el('button',i===0?'All products':category);button.type='button';
+    button.setAttribute('aria-pressed',String(i===0));
+    button.addEventListener('click',()=>{
+      for(const b of filters.children)b.setAttribute('aria-pressed',String(b===button));
+      render(category);
+    });
+    filters.append(button);
+  }
+}
 try{
   const r=await fetch('/api/products');
   if(!r.ok)throw new Error();
   ({products}=await r.json());
   for(const p of products){const o=el('option',p.name);o.value=p.id;picker.append(o);}
-  render(filters.find(b=>b.getAttribute('aria-pressed')==='true').dataset.filter);
-  submit.disabled=false;
+  renderFilters();render(null);
+  submit.disabled=products.length===0;
 }catch{catalogState.textContent='Could not load the catalog. Reload the page to try again.';}
 form.addEventListener('submit',async event=>{
   event.preventDefault(); if(submit.disabled)return;

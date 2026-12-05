@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
+import { catalog } from './catalog.mjs';
 export function database(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), {recursive:true,mode:0o700});
   const db=new DatabaseSync(path);
@@ -13,6 +14,20 @@ export function database(path) {
       product_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0),
       unit TEXT NOT NULL, destination TEXT NOT NULL, message TEXT NOT NULL
     ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS catalog_admin (
+      id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL, salt TEXT NOT NULL,
+      digest TEXT NOT NULL, revision INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS products (
+      id TEXT PRIMARY KEY, category TEXT NOT NULL, name TEXT NOT NULL,
+      description TEXT NOT NULL, badge TEXT NOT NULL, illustration TEXT,
+      photo_id TEXT UNIQUE, photo BLOB, position INTEGER NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+      CHECK((photo_id IS NULL) = (photo IS NULL))
+    ) STRICT;
   `);
+  const seed=db.prepare("INSERT OR IGNORE INTO products (id,category,name,description,badge,illustration,position) VALUES (?,?,?,?,?,?,?)");
+  for(const [i,p] of catalog.entries())seed.run(p.id,p.category,p.name,p.description,p.badge,p.image,i);
   return db;
 }

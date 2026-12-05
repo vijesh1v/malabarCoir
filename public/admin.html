@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Catalog admin | Malabar Coirs</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/admin.css"><script type="module" src="/admin.js"></script></head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="header"><a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><nav aria-label="Admin links"><a class="secondary" href="/">View storefront</a><button class="button small" id="logout" type="button" hidden>Sign out</button></nav></header>
+<main class="admin-main" id="main">
+<div class="admin-hero"><p class="eyebrow">Private workspace</p><h1>Catalog administration</h1><p>Manage the products and photos buyers see in your storefront.</p></div>
+<p id="admin-status" class="admin-status" role="status" aria-live="polite" tabindex="-1">Checking admin access…</p>
+<noscript><p>Enable JavaScript to manage the catalog.</p></noscript>
+<section class="admin-panel login-panel" id="login-panel" hidden>
+<h2>Admin sign-in</h2>
+<p>Use the admin account set up in the server terminal.</p>
+<form id="login" method="post" action="/api/admin/login">
+<label>Username<input name="username" autocomplete="username" maxlength="40" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+<button class="button" type="submit">Sign in</button>
+</form>
+</section>
+<div id="workspace" hidden>
+<div class="admin-grid">
+<section class="admin-panel" id="editor">
+<h2 id="editor-title" tabindex="-1">Add a product</h2>
+<form id="product-form" method="post" action="/api/admin/products">
+<label>Product name<input name="name" maxlength="100" required></label>
+<label>Category<input list="category-options" name="category" maxlength="40" placeholder="Choose or type a category" required></label>
+<datalist id="category-options"></datalist>
+<label>Short label (optional)<input name="badge" maxlength="40" placeholder="e.g. Wholesale mats"></label>
+<label>Description<textarea name="description" maxlength="400" rows="4" required></textarea></label>
+<label>Product photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required aria-describedby="photo-note"></label>
+<p class="field-note" id="photo-note">Choose one JPG, PNG or WebP image, up to 2 MB.</p>
+<label id="visibility" class="visibility" hidden><input name="active" type="checkbox" checked> Show this product on the storefront</label>
+<div class="panel-actions"><button class="button" type="submit" id="save-product">Add product</button><button class="button secondary-button" type="button" id="cancel-edit" hidden>Cancel edit</button></div>
+</form>
+</section>
+<section class="admin-panel inventory"><h2>Products</h2><p>Choose a product to edit its details or hide it from the storefront.</p><ul id="admin-products"></ul></section>
+</div>
+</div>
+</main>
+<footer><a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><span>Catalog administration</span></footer>
+</body></html>

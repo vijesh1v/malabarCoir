@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { once } from 'node:events';
+import { get as httpGet } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { app } from '../src/server.mjs';
+import { database } from '../src/db.mjs';
+import { adminOrigin,setAdmin } from '../src/admin.mjs';
+
+const passphrase='A unique local test passphrase!';
+const green=await sharp({create:{width:16,height:12,channels:3,background:'#557755'}}).png().toBuffer();
+const photo=green.toString('base64');
+const product={name:'Sample grow bag',category:'Grow Bags',description:'A test listing.\nOnly for local tests.',photo};
+async function setup(t,file=':memory:'){
+  const db=database(file), server=app(db);
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();});
+  const root='http://127.0.0.1:'+server.address().port;
+  const get=(route,headers={})=>fetch(root+route,{headers});
+  const post=(route,data,headers={})=>fetch(root+route,{
+    method:'POST',headers:{Origin:root,'Content-Type':'application/json',...headers},body:JSON.stringify(data)
+  });
+  async function login(){
+    const r=await post('/api/admin/login',{username:'admin',password:passphrase});
+    assert.equal(r.status,200);
+    const cookie=r.headers.get('set-cookie');
+    assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);
+    assert.doesNotMatch(cookie,/;\s*Secure/);
+    const body=await r.json();
+    return {Cookie:cookie.split(';')[0],'X-CSRF-Token':body.csrf};
+  }
+  return {db,root,get,post,login};
+}
+
+test('requires explicit account setup and serves protected catalog controls',async t=>{
+  const {db,get,post,login}=await setup(t);
+  const view=await get('/admin');assert.equal(view.status,200);assert.match(await view.text(),/Catalog administration/);
+  const state=await (await get('/api/admin/session')).json();
+  assert.deepEqual(state,{configured:false,authenticated:false});
+  assert.equal((await post('/api/admin/login',{username:'admin',password:passphrase})).status,503);
+  assert.equal((await post('/api/admin/products',product)).status,401);
+  await setAdmin(db,'admin',passphrase);
+  const stored=db.prepare('SELECT * FROM catalog_admin').get();
+  assert.notEqual(stored.digest,passphrase);assert.equal(stored.salt.length,64);
+  assert.equal((await post('/api/admin/login',{username:'admin',password:'not the password'})).status,401);
+  const credentials=await login();
+  assert.equal((await get('/api/admin/products',credentials)).status,200);
+  assert.equal((await post('/api/admin/logout',{},credentials)).status,200);
+  assert.equal((await get('/api/admin/products',credentials)).status,401);
+});
+test('blocks untrusted origins and forged or missing write tokens',async t=>{
+  const {db,root,post,login}=await setup(t);
+  await setAdmin(db,'admin',passphrase);
+  const foreignHost=await new Promise((resolve,reject)=>httpGet(root+'/api/admin/session',{headers:{Host:'untrusted.example'}},response=>{response.resume();resolve(response.statusCode);}).on('error',reject));
+  assert.equal(foreignHost,403);
+  assert.equal((await post('/api/admin/login',{username:'admin',password:passphrase},{Origin:'https://untrusted.example'})).status,403);
+  const auth=await login();
+  assert.equal((await post('/api/admin/products',product,{Cookie:auth.Cookie})).status,403);
+  assert.equal((await post('/api/admin/products',product,{...auth,Origin:'https://untrusted.example'})).status,403);
+  assert.equal((await post('/api/admin/products',product,{...auth,'X-CSRF-Token':'forged'})).status,403);
+  assert.equal(adminOrigin({headers:{host:'bad.test'}},'http://example.com'),null);
+  assert.equal(adminOrigin({headers:{host:'internal'}},'https://malabar.example'),'https://malabar.example');
+});
+test('validates images, saves an item, and updates the public catalog and quote flow',async t=>{
+  const {db,get,post,login}=await setup(t);
+  await setAdmin(db,'admin',passphrase);
+  const auth=await login();
+  assert.equal((await post('/api/admin/products',{...product,photo:undefined},auth)).status,400);
+  assert.equal((await post('/api/admin/products',{...product,photo:Buffer.from('Not an image').toString('base64')},auth)).status,400);
+  assert.equal((await post('/api/admin/products',{...product,photo:'A'.repeat(2820000)},auth)).status,413);
+  const out=await post('/api/admin/products',product,auth);
+  assert.equal(out.status,201);
+  const item=(await out.json()).product;
+  const listing=(await (await get('/api/products')).json()).products;
+  assert.equal(listing.length,4);
+  assert(listing.some(x=>x.id===item.id&&x.category==='Grow Bags'));
+  const picture=await get(item.photoUrl);
+  assert.equal(picture.headers.get('content-type'),'image/webp');
+  assert.equal((await sharp(Buffer.from(await picture.arrayBuffer())).metadata()).width,16);
+  const quote={company:'Example',contact:'Buyer',email:'buyer@example.com',productId:item.id,quantity:10,unit:'cartons',destination:'Newark, NJ',consent:true};
+  assert.equal((await post('/api/quotes',quote)).status,201);
+  const hidden=await post('/api/admin/products/'+item.id,{...product,name:'Renamed bag',photo:undefined,active:false},auth);
+  assert.equal(hidden.status,200);
+  assert.equal((await get(item.photoUrl)).status,404);
+  assert.equal((await post('/api/quotes',quote)).status,400);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM quotes WHERE product_id=?').get(item.id).n,1);
+  assert.equal((await post('/api/admin/products/'+item.id,{...product,photo:undefined,active:true},auth)).status,200);
+  assert.equal((await get(item.photoUrl)).status,200);
+});
+test('keeps the new catalog and admin settings after a database reopen',async t=>{
+  const folder=mkdtempSync(join(tmpdir(),'malabar-admin-')), path=join(folder,'quotes.sqlite');
+  let id;
+  try{
+    await t.test('insert a product',async sub=>{
+      const {db,post,login}=await setup(sub,path);
+      await setAdmin(db,'admin',passphrase);
+      const auth=await login();
+      const r=await post('/api/admin/products',product,auth);
+      assert.equal(r.status,201);id=(await r.json()).product.id;
+      await setAdmin(db,'admin','Another unique passphrase.');
+      assert.equal((await post('/api/admin/products',product,auth)).status,401);
+    });
+    const db=database(path);
+    try{
+      assert.equal(db.prepare('SELECT COUNT(*) n FROM products').get().n,4);
+      assert.equal(db.prepare('SELECT name FROM products WHERE id=?').get(id).name,product.name);
+      assert.equal(db.prepare('SELECT revision FROM catalog_admin').get().revision,2);
+    }finally{db.close();}
+  }finally{rmSync(folder,{recursive:true,force:true});}
+});
+test('throttles repeated incorrect logins',async t=>{
+  const {db,post}=await setup(t);
+  await setAdmin(db,'admin',passphrase);
+  for(let i=0;i<6;i++)assert.equal((await post('/api/admin/login',{username:'admin',password:'not my password'})).status,401);
+  const r=await post('/api/admin/login',{username:'admin',password:passphrase});
+  assert.equal(r.status,429);assert.equal(r.headers.get('retry-after'),'900');
+});

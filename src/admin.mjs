@@ -1,0 +1,206 @@
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import sharp from 'sharp';
+
+const derive = promisify(scrypt);
+const lifetime = 4 * 60 * 60 * 1000;
+const imageLimit = 2 * 1024 * 1024;
+const bodyLimit = Math.ceil(imageLimit / 3) * 4 + 4096;
+const token = () => randomBytes(32).toString('hex');
+const hash = value => createHash('sha256').update(value).digest('hex');
+const options = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
+const equal = (a,b) => typeof a === 'string' && typeof b === 'string' &&
+  Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const usernamePattern = /^[a-z0-9][a-z0-9._-]{2,39}$/;
+const idPattern = /^(?:[a-z0-9]+-)*[a-z0-9]+$/;
+const photoPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const loopbackHost = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?$/i;
+const safeText = (value, max, multiline=false) => typeof value === 'string' && value.trim().length>0 &&
+  value.trim().length<=max && !(multiline?/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/:/[\x00-\x1f\x7f]/).test(value);
+const invalid = message => Object.assign(new Error(message),{invalid:true});
+const types = new Set(['jpeg','png','webp']);
+
+export async function setAdmin(db, name, password) {
+  const username = typeof name === 'string' ? name.trim().toLowerCase() : '';
+  if(!usernamePattern.test(username))throw new Error('Use 3–40 letters, numbers, dots, hyphens or underscores for the username.');
+  if(typeof password !== 'string' || password.length<14 || Buffer.byteLength(password)>256)
+    throw new Error('Use a unique passphrase of at least 14 characters and no more than 256 bytes.');
+  const salt=token();
+  const derived=await derive(password,salt,64,options);
+  db.prepare(
+    'INSERT INTO catalog_admin (id,username,salt,digest,revision) VALUES (1,?,?,?,1) ON CONFLICT(id) DO UPDATE SET username=excluded.username, salt=excluded.salt, digest=excluded.digest, revision=revision+1'
+  ).run(username,salt,derived.toString('hex'));
+  return username;
+}
+
+export function adminOrigin(req, configured) {
+  if(configured) {
+    const u = new URL(configured);
+    if(u.protocol==='https:') return u.origin;
+    if(u.protocol==='http:' && loopbackHost.test(u.host)) return u.origin;
+    return null;
+  }
+  return loopbackHost.test(req.headers.host || '') ? 'http://'+req.headers.host.toLowerCase() : null;
+}
+
+async function json(req,max) {
+  if(req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json')
+    return {error:415,message:'Send JSON.'};
+  if(Number(req.headers['content-length'])>max){
+    req.resume();return {error:413,message:'The uploaded request is too large.'};
+  }
+  const out=[];let size=0;
+  for await(const chunk of req.iterator({destroyOnReturn:false})){
+    size+=chunk.length;
+    if(size>max){req.resume();return {error:413,message:'The uploaded request is too large.'};}
+    out.push(chunk);
+  }
+  try{
+    const value=JSON.parse(Buffer.concat(out).toString('utf8'));
+    if(!value || typeof value!=='object' || Array.isArray(value))throw new Error();
+    return {value};
+  }catch{return {error:400,message:'Invalid JSON data.'};}
+}
+
+async function picture(data) {
+  if(typeof data!=='string' || !data || data.length>bodyLimit || !/^[A-Za-z0-9+/]+={0,2}$/.test(data))
+    throw invalid('Choose a JPEG, PNG or WebP photo (up to 2 MB).');
+  const source=Buffer.from(data,'base64');
+  if(source.length>imageLimit || source.toString('base64')!==data)
+    throw invalid('Choose a JPEG, PNG or WebP photo (up to 2 MB).');
+  try{
+    const signature=(source[0]===0xff && source[1]===0xd8 && source[2]===0xff) ||
+      source.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ||
+      (source.toString('ascii',0,4)==='RIFF' && source.toString('ascii',8,12)==='WEBP');
+    if(!signature)throw new Error();
+    const decoder=sharp(source,{limitInputPixels:20000000,failOn:'warning'});
+    const meta=await decoder.metadata();
+    if(!types.has(meta.format) || (meta.pages||1)>1 || !meta.width || !meta.height)
+      throw new Error();
+    return await decoder.rotate().resize(1200,1200,{fit:'inside',withoutEnlargement:true}).webp({quality:83}).toBuffer();
+  }catch{throw invalid('The photo could not be read. Use a still JPEG, PNG or WebP image up to 20 megapixels.');}
+}
+
+const select = 'SELECT id,category,name,description,badge,illustration AS image,photo_id AS photoId,active FROM products';
+function publicRow({photoId,active,...p}) {
+  return {...p,photoUrl:photoId?'/media/products/'+photoId+'.webp':null};
+}
+export function catalogStore(db) {
+  const list=db.prepare(select+' WHERE active=1 ORDER BY position,id');
+  const active=db.prepare('SELECT 1 FROM products WHERE id=? AND active=1');
+  const photo=db.prepare('SELECT photo FROM products WHERE photo_id=? AND active=1');
+  return { list:()=>list.all().map(publicRow), has:id=>!!active.get(id),
+    photo:id=>photoPattern.test(id)?photo.get(id)?.photo:undefined };
+}
+
+export function adminApi(db,{allowedOrigin}={}) {
+  const admins=db.prepare('SELECT username, salt, digest, revision FROM catalog_admin WHERE id=1');
+  const browse=db.prepare(select+' ORDER BY position,id');
+  const lookup=db.prepare(select+' WHERE id=?');
+  const add=db.prepare('INSERT INTO products (id,category,name,description,badge,photo_id,photo,position) VALUES (?,?,?,?,?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM products))');
+  const change=db.prepare('UPDATE products SET category=?, name=?, description=?, badge=?, active=?, photo_id=COALESCE(?,photo_id), photo=COALESCE(?,photo) WHERE id=?');
+  const sessions=new Map(), attempts=new Map();
+  let busy=0, imageBusy=0;
+  const fakeSalt=token(), fakeDigest=token()+token();
+  const adminCookie = secure => secure?'__Host-malabar_admin':'malabar_admin';
+  const cookie = (name,value,ttl,secure) => name+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+ttl+(secure?'; Secure':'');
+  function session(req, name){
+    const entry=(req.headers.cookie||'').split(';').map(v=>v.trim()).filter(v=>v.startsWith(name+'='));
+    if(entry.length!==1)return null;
+    const v=entry[0].slice(name.length+1); if(!/^[a-f0-9]{64}$/.test(v))return null;
+    const key=hash(v), saved=sessions.get(key);
+    if(!saved)return null;
+    if(saved.expires<=Date.now() || admins.get()?.revision!==saved.revision){sessions.delete(key);return null;}
+    return {key,...saved};
+  }
+  function loginAllowed(ip) {
+    const now=Date.now();
+    for(const [k,v] of attempts)if(v.end<=now)attempts.delete(k);
+    if(busy>=2 || (!attempts.has(ip) && attempts.size>=1000))return false;
+    const a=attempts.get(ip)||{count:0,end:now+15*60*1000};
+    if(a.count>=6)return false;
+    a.count++;attempts.set(ip,a);
+    return true;
+  }
+  function issue(saved,req,name) {
+    const now=Date.now();
+    for(const [k,v] of sessions)if(v.expires<=now)sessions.delete(k);
+    const old=session(req,name);if(old)sessions.delete(old.key);
+    if(sessions.size>=128)sessions.delete(sessions.keys().next().value);
+    const id=token(), csrf=token();
+    sessions.set(hash(id),{csrf,expires:now+lifetime,revision:saved.revision});
+    return {id,csrf};
+  }
+  const view = row => ({...publicRow(row),active:row.active===1});
+  return async function handle(req,res,path,send) {
+    const expected=adminOrigin(req,allowedOrigin);
+    if(!expected)return send(403,{error:'Admin requires a local or configured HTTPS origin.'});
+    const secure=expected.startsWith('https:'), name=adminCookie(secure), method=req.method;
+    if(method==='POST' && (req.headers.origin!==expected || req.headers['sec-fetch-site']==='cross-site'))
+      return send(403,{error:'Request origin not allowed.'});
+    const configured=admins.get();
+    const current=session(req,name);
+    if(path==='/api/admin/session' && method==='GET')
+      return send(200,{configured:!!configured,authenticated:!!current,...(current?{csrf:current.csrf,username:configured.username}:{})});
+    if(path==='/api/admin/login' && method==='POST'){
+      if(!configured)return send(503,{error:'Run npm run admin:setup in the server terminal first.'});
+      const input=await json(req,2048);
+      if(input.error)return send(input.error,{error:input.message});
+      const {username,password}=input.value;
+      if(typeof username!=='string'||username.length>40||typeof password!=='string'||Buffer.byteLength(password)>256)
+        return send(400,{error:'Enter a username and password.'});
+      const ip=req.socket.remoteAddress||'unknown';
+      if(!loginAllowed(ip)){res.setHeader('Retry-After','900');return send(429,{error:'Too many sign-in attempts. Try again later.'});}
+      const matched=equal(username.trim().toLowerCase(),configured.username);
+      busy++;
+      let digest;
+      try{digest=(await derive(password,matched?configured.salt:fakeSalt,64,options)).toString('hex');}
+      finally{busy--;}
+      const valid=equal(digest,matched?configured.digest:fakeDigest);
+      if(!matched || !valid || configured.revision!==admins.get()?.revision)return send(401,{error:'Incorrect username or password.'});
+      attempts.delete(ip);
+      const next=issue(configured,req,name);
+      res.setHeader('Set-Cookie',cookie(name,next.id,lifetime/1000,secure));
+      return send(200,{username:configured.username,csrf:next.csrf});
+    }
+    if(!current)return send(401,{error:'Sign in to manage the catalog.'});
+    if(method==='POST' && !equal(req.headers['x-csrf-token'],current.csrf))
+      return send(403,{error:'Session could not be verified. Refresh and try again.'});
+    if(path==='/api/admin/logout' && method==='POST'){
+      sessions.delete(current.key);
+      res.setHeader('Set-Cookie',cookie(name,'',0,secure));
+      return send(200,{ok:true});
+    }
+    if(path==='/api/admin/products' && method==='GET')return send(200,{products:browse.all().map(view)});
+    const existingId=path.startsWith('/api/admin/products/')?path.slice('/api/admin/products/'.length):'';
+    if(method!=='POST' || (path!=='/api/admin/products' && !idPattern.test(existingId)))
+      return send(404,{error:'Not found.'});
+    const existing=existingId ? lookup.get(existingId) : null;
+    if(existingId && !existing)return send(404,{error:'Product not found.'});
+    const input=await json(req,bodyLimit);
+    if(input.error)return send(input.error,{error:input.message});
+    const p=input.value;
+    if(!safeText(p.name,100)||!safeText(p.category,40)||!safeText(p.description,400,true)||
+       (p.badge!==undefined && p.badge!=='' && !safeText(p.badge,40)) ||
+       (p.active!==undefined && typeof p.active!=='boolean'))
+      return send(400,{error:'Enter a valid name, category and description.'});
+    if(!existing && !p.photo)return send(400,{error:'Choose a product photo.'});
+    let img=null, imgId=null;
+    if(p.photo!==undefined && p.photo!==null){
+      if(imageBusy>=2)return send(429,{error:'Image processing is busy. Try again shortly.'});
+      imageBusy++;
+      try{img=await picture(p.photo);imgId=randomUUID();}
+      catch(e){if(e.invalid)return send(400,{error:e.message});throw e;}
+      finally{imageBusy--;}
+    }
+    if(!sessions.has(current.key) || current.expires<=Date.now() || admins.get()?.revision!==current.revision)
+      return send(401,{error:'Sign in again before saving.'});
+    const category = p.category.trim();
+    const stableCategory=db.prepare('SELECT category FROM products WHERE lower(category)=lower(?) LIMIT 1').get(category)?.category || category;
+    const productId = existing?.id || randomUUID();
+    const fields=[stableCategory,p.name.trim(),p.description.trim(),p.badge?.trim()||stableCategory];
+    if(existing)change.run(...fields,p.active===undefined?existing.active:Number(p.active),imgId,img,productId);
+    else add.run(productId,...fields,imgId,img);
+    return send(existing?200:201,{product:view(lookup.get(productId))});
+  };
+}

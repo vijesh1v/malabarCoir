@@ -1,11 +1,15 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { catalog } from './catalog.mjs';
+import { adminApi, adminOrigin, catalogStore } from './admin.mjs';
 const assets=new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
   ['/styles.css',['styles.css','text/css; charset=utf-8']],
   ['/app.js',['app.js','text/javascript; charset=utf-8']],
+  ['/admin',['admin.html','text/html; charset=utf-8']],
+  ['/admin/',['admin.html','text/html; charset=utf-8']],
+  ['/admin.js',['admin.js','text/javascript; charset=utf-8']],
+  ['/admin.css',['admin.css','text/css; charset=utf-8']],
   ['/coir.svg',['coir.svg','image/svg+xml']]
 ].map(([route,[name,mime]])=>[route,{body:readFileSync(new URL('../public/'+name,import.meta.url)),mime}]));
 const headers={
@@ -13,9 +17,8 @@ const headers={
   'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   'Permissions-Policy':'camera=(), microphone=(), geolocation=()','Cache-Control':'no-store'
 };
-const ids=new Set(catalog.map(p=>p.id));
 const units=new Set(['pieces','cartons','kilograms','pallets']);
-function validate(value) {
+function validate(value, hasProduct) {
   if(!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const limits={company:120,contact:100,email:254,productId:55,unit:20,destination:120,message:1200};
   const result={};
@@ -26,7 +29,7 @@ function validate(value) {
     if(v.length>max || (!v && field!=='message') || (field!=='message' && /[\x00-\x1f\x7f]/.test(v))) return null;
     result[field]=v;
   }
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.email) || !ids.has(result.productId) || !units.has(result.unit)) return null;
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.email) || !hasProduct(result.productId) || !units.has(result.unit)) return null;
   const q=value.quantity;
   if(!Number.isSafeInteger(q) || q<1 || q>1000000) return null;
   if(value.consent!==true) return null;
@@ -46,17 +49,29 @@ async function readJson(req) {
 }
 export function app(db,{allowedOrigin, rateMax=12}={}) {
   const windows=new Map();
+  const products=catalogStore(db);
+  const handleAdmin=adminApi(db,{allowedOrigin});
   const insert=db.prepare('INSERT INTO quotes (id,created_at,company,contact,email,product_id,quantity,unit,destination,message) VALUES (?,?,?,?,?,?,?,?,?,?)');
   return createServer({requestTimeout:12000,headersTimeout:8000,maxHeaderSize:8192},async(req,res)=>{
     const send=(status,payload)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(payload));};
     const path=(req.url || '').split('?')[0];
     try{
+      if(path.startsWith('/api/admin/'))return await handleAdmin(req,res,path,send);
+      if((path==='/admin' || path==='/admin/') && !adminOrigin(req,allowedOrigin))
+        return send(403,{error:'Admin requires a local or configured HTTPS origin.'});
+      if((req.method==='GET' || req.method==='HEAD') && path.startsWith('/media/products/')){
+        const match=/^\/media\/products\/([a-z0-9-]{36})\.webp$/.exec(path);
+        const photo=match?products.photo(match[1]):null;
+        if(!photo)return send(404,{error:'Photo not found.'});
+        res.writeHead(200,{...headers,'Content-Type':'image/webp','Content-Length':photo.byteLength});
+        return res.end(req.method==='HEAD'?undefined:photo);
+      }
       if((req.method==='GET'||req.method==='HEAD') && assets.has(path)){
         const {body,mime}=assets.get(path);
         res.writeHead(200,{...headers,'Content-Type':mime,'Content-Length':body.length});
         return res.end(req.method==='HEAD'?undefined:body);
       }
-      if(req.method==='GET' && path==='/api/products')return send(200,{products:catalog});
+      if(req.method==='GET' && path==='/api/products')return send(200,{products:products.list()});
       if(req.method==='GET' && path==='/health'){
         db.prepare('SELECT 1').get();
         return send(200,{status:'ok'});
@@ -74,7 +89,7 @@ export function app(db,{allowedOrigin, rateMax=12}={}) {
       entry.count++;windows.set(ip,entry);
       const input=await readJson(req);
       if(input.oversize)return send(413,{error:'Request is too large.'});
-      const q=validate(input.body);
+      const q=validate(input.body,products.has);
       if(!q)return send(400,{error:'Check your contact details, product, quantity and consent.'});
       const id='MC-'+randomUUID();
       insert.run(id,new Date().toISOString(),q.company,q.contact,q.email,q.productId,q.quantity,q.unit,q.destination,q.message);
