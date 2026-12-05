@@ -2,6 +2,7 @@ const catalogEl=document.querySelector('#products');
 const catalogState=document.querySelector('#catalog-state');
 const form=document.querySelector('#quote-form');
 const submit=form.querySelector('button[type=submit]');
+const submitLabel=submit.textContent;
 const state=document.querySelector('#form-state');
 const picker=form.elements.namedItem('productId');
 const filters=document.querySelector('#filters');
@@ -17,6 +18,10 @@ function sync(){
   requestCodes.disabled=!demo || busy || verified || saving;
   confirmCodes.disabled=busy || !challengeId || verified || saving;
   submit.disabled=!verified || saving || !products.length;
+  if (saving) submit.setAttribute('aria-busy','true');
+  else submit.removeAttribute('aria-busy');
+  const label=saving?'Saving…':submitLabel;
+  if(submit.textContent!==label)submit.textContent=label;
 }
 function resetVerification(message) {
   revision++;

@@ -41,6 +41,8 @@ button { cursor: pointer; }
 .button:hover { background: #225846; }
 .button.small { min-height: 44px; padding: .45rem .85rem; font-size: .9rem; }
 .button:disabled { opacity: .65; cursor: wait; }
+#quote-form button[type=submit]:disabled { cursor: not-allowed; }
+#quote-form button[type=submit][aria-busy=true] { cursor: wait; }
 .secondary { font-weight: 680; text-underline-offset: .24em; }
 .hero { margin-block: clamp(1rem, 3.25vw, 2.6rem); display: grid; grid-template-columns: 1.02fr 1fr; align-items: stretch; gap: 1rem; padding: .75rem; background: var(--pine); color: var(--white); border-radius: calc(var(--radius) + .3rem); }
 .hero-copy { align-self: center; min-width: 0; padding: clamp(1.1rem, 3.9vw, 3.7rem); }
