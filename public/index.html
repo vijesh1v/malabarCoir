@@ -55,8 +55,25 @@
       </aside>
     </div>
   </section>
-<section class="quote section" id="quote"><div><p class="eyebrow">Wholesale inquiries</p><h2>Tell us what<br>you’re sourcing.</h2><p>Share a product, estimated quantity, and delivery location. This is a request for pricing, not an order or payment.</p><div class="preview-note"><strong>Private test build</strong><p>Use sample contact details only. Test requests are saved for review but no emails are sent.</p></div></div>
-<form id="quote-form"><div class="grid"><label>Company<input name="company" autocomplete="organization" maxlength="120" required></label><label>Contact name<input name="contact" autocomplete="name" maxlength="100" required></label></div><label>Work email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+<section class="quote section" id="quote"><div><p class="eyebrow">Wholesale inquiries</p><h2>Tell us what<br>you’re sourcing.</h2><p>Share a product, estimated quantity, and delivery location. This is a request for pricing, not an order or payment.</p><div class="preview-note"><strong>Private test build</strong><p>Use sample contact details only. Test requests are saved for review. No email or SMS is sent in local demo mode.</p></div></div>
+<form id="quote-form" method="post" action="/api/quotes"><fieldset class="verify-panel"><legend>1. Verify your contact details</legend>
+<div class="grid">
+<label>Work email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+<label>Mobile phone<input name="phone" type="tel" autocomplete="tel" maxlength="32" placeholder="+1 202 555 0123" aria-describedby="phone-help" required></label>
+</div>
+<p id="phone-help" class="verify-help">Include + and your country code, such as +1 or +91.</p>
+<div class="actions"><button class="button small" type="button" id="request-codes" disabled>Generate demo codes</button></div>
+<div id="code-panel" hidden>
+<div class="grid">
+<label>Email code<input name="emailCode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off"></label>
+<label>Phone code<input name="phoneCode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off"></label>
+</div>
+<button class="button small" type="button" id="confirm-codes">Verify both codes</button>
+</div>
+<p id="verification-state" role="status">Checking whether buyer verification is available…</p>
+</fieldset>
+<p class="eyebrow quote-step">2. Add your quote details</p>
+<div class="grid"><label>Company<input name="company" autocomplete="organization" maxlength="120" required></label><label>Contact name<input name="contact" autocomplete="name" maxlength="100" required></label></div>
 <label><b id="quote-product-label">Product</b><select name="productId" aria-labelledby="quote-product-label" required><option value="">Select a product</option></select></label>
 <div class="grid"><label>Estimated quantity<input name="quantity" type="number" min="1" max="1000000" step="1" required></label><label><b id="quote-unit-label">Unit</b><select name="unit" aria-labelledby="quote-unit-label" required><option value="">Select unit</option><option value="pieces">Pieces</option><option value="cartons">Cartons</option><option value="kilograms">Kilograms</option><option value="pallets">Pallets</option></select></label></div>
 <label>Delivery city, state and country<input name="destination" autocomplete="off" maxlength="120" placeholder="e.g. Newark, NJ, United States" required></label>

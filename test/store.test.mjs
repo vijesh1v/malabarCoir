@@ -6,14 +6,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app } from '../src/server.mjs';
 import { database } from '../src/db.mjs';
-const sample={company:'Sample Wholesale',contact:'Demo Buyer',email:'buyer@example.com',productId:'door-mats',quantity:250,unit:'pieces',destination:'Newark, NJ, United States',consent:true,message:'Sample only'};
+import { DatabaseSync } from 'node:sqlite';
+import { demoVerification } from '../src/verification.mjs';
+const sample={company:'Sample Wholesale',contact:'Demo Buyer',email:'buyer@example.com',phone:'+12025550123',productId:'door-mats',quantity:250,unit:'pieces',destination:'Newark, NJ, United States',consent:true,message:'Sample only'};
 async function setup(t,options,file=':memory:'){
-  const db=database(file),server=app(db,options);
+  let codes;
+  const db=database(file),server=app(db,{deliverDemo:value=>{codes=value;},...options});
   server.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();});
   const url='http://127.0.0.1:'+server.address().port;
-  const post=(body=sample,headers={})=>fetch(url+'/api/quotes',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:typeof body==='string'?body:JSON.stringify(body)});
-  return {db,url,post};
+  const call=(route,body,headers={})=>fetch(url+route,{method:'POST',headers:{Origin:url,'Content-Type':'application/json',...headers},body:typeof body==='string'?body:JSON.stringify(body)});
+  const post=(body=sample,headers={})=>call('/api/quotes',body,headers);
+  const issue=(body=sample)=>call('/api/verification/start',body);
+  const confirm=(challengeId, extra={})=>call('/api/verification/confirm',{challengeId,...codes,...extra});
+  async function verify(body=sample){
+    const request=await issue(body);
+    assert.equal(request.status,201);
+    const {challengeId}=await request.json();
+    assert.equal((await confirm(challengeId)).status,200);
+    return challengeId;
+  }
+  return {db,url,post,call,issue,confirm,verify,getCodes:()=>codes};
 }
 test('storefront, assets, catalog and health are served',async t=>{
   const {url}=await setup(t);
@@ -31,8 +44,8 @@ test('valid quote returns reference and is persisted',async t=>{
   const path=join(folder,'db.sqlite');let ref;
   try{
     await t.test('submit from the storefront origin',async sub=>{
-      const {url,post,db}=await setup(sub,{},path);
-      const r=await post(sample,{Origin:url});
+      const {url,post,db,verify}=await setup(sub,{},path);
+      const r=await post({...sample,challengeId:await verify()},{Origin:url});
       assert.equal(r.status,201);
       ({reference:ref}=await r.json());
       assert.match(ref,/^MC-[0-9a-f-]{36}$/);
@@ -40,8 +53,9 @@ test('valid quote returns reference and is persisted',async t=>{
     });
     const reopened=database(path);
     try{
-      const row=reopened.prepare('SELECT company,product_id,status FROM quotes WHERE id=?').get(ref);
+      const row=reopened.prepare('SELECT company,product_id,status,phone,verification_mode,product_name FROM quotes WHERE id=?').get(ref);
       assert.equal(row.company,'Sample Wholesale');assert.equal(row.product_id,'door-mats');assert.equal(row.status,'new');
+      assert.equal(row.phone,sample.phone);assert.equal(row.verification_mode,'local-demo');assert.ok(row.product_name);
     }finally{reopened.close();}
   }finally{rmSync(folder,{recursive:true,force:true});}
 });
@@ -61,9 +75,10 @@ test('cross-site, unsupported, oversized requests and quote reads are blocked',a
   assert.equal((await fetch(url+'/data/quotes.sqlite')).status,404);
 });
 test('rate limit rejects subsequent rapid submissions',async t=>{
-  const {post,db}=await setup(t,{rateMax:2});
-  assert.equal((await post()).status,201);
-  assert.equal((await post()).status,201);
+  const {post,db,verify}=await setup(t,{rateMax:2});
+  const next={...sample,email:'next@example.com',phone:'+12025550124'};
+  assert.equal((await post({...sample,challengeId:await verify()})).status,201);
+  assert.equal((await post({...next,challengeId:await verify(next)})).status,201);
   assert.equal((await post()).status,429);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM quotes').get().n,2);
 });
@@ -93,4 +108,77 @@ test('invalid contact settings are omitted',async t=>{
     CONTACT_EMAIL:'sales@example.com?bcc=other@example.com'
   }});
   assert.deepEqual(await (await fetch(url+'/api/contact')).json(),{links:[]});
+});
+
+test('no public quote flow without an explicitly enabled local demo',async t=>{
+  const {url,post,issue,call,db}=await setup(t,{deliverDemo:undefined});
+  assert.deepEqual(await (await fetch(url+'/api/verification/status')).json(),{mode:'unavailable'});
+  assert.equal((await post()).status,503);
+  assert.equal((await issue()).status,503);
+  assert.equal((await call('/api/verification/confirm',{})).status,503);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM quotes').get().n,0);
+});
+
+test('both codes must match and proof is bound to contact details and single-use',async t=>{
+  const {url,post,issue,confirm,call,getCodes,db}=await setup(t);
+  assert.deepEqual(await (await fetch(url+'/api/verification/status')).json(),{mode:'local-demo'});
+  assert.equal((await call('/api/verification/start',sample,{'X-Forwarded-For':'192.0.2.5'})).status,503);
+  assert.equal((await call('/api/verification/start',sample,{Origin:'https://other.example'})).status,403);
+  assert.equal((await issue({...sample,phone:'5550123'})).status,400);
+  assert.equal((await issue({...sample,email:'a..b@example.com'})).status,400);
+  const started=await issue();
+  assert.equal(started.status,201);
+  assert.equal(started.headers.get('cache-control'),'no-store');
+  const body=await started.json();
+  assert.deepEqual(Object.keys(body).sort(),['challengeId','expiresIn']);
+  const {challengeId}=body;
+  assert.equal((await issue()).status,429);
+  assert.equal((await post({...sample,challengeId})).status,403);
+  assert.equal((await confirm(challengeId,{phoneCode:getCodes().emailCode})).status,400);
+  assert.equal((await confirm(challengeId)).status,200);
+  assert.equal((await confirm(challengeId)).status,400);
+  assert.equal((await post({...sample,challengeId,email:'other@example.com'})).status,403);
+  assert.equal((await post({...sample,challengeId,phone:'+12025550124'})).status,403);
+  const quote={...sample,challengeId,email:'buyer@EXAMPLE.COM',phone:'+1 (202) 555-0123'};
+  const statuses=(await Promise.all([post(quote),post(quote)])).map(r=>r.status).sort();
+  assert.deepEqual(statuses,[201,403]);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM quotes').get().n,1);
+});
+
+test('verification expires and locks after five incorrect attempts',async ()=>{
+  let ms=Date.now(), codes;
+  const verifier=demoVerification(value=>{codes=value;},()=>ms);
+  const first=(await verifier.create(sample)).body.challengeId;
+  for(let i=0;i<5;i++)assert.equal(verifier.verify({challengeId:first,emailCode:'bad',phoneCode:'bad'}).status,400);
+  assert.equal(verifier.verify({challengeId:first,...codes}).status,400);
+  ms+=31_000;
+  const second=(await verifier.create(sample)).body.challengeId;
+  ms+=301_000;
+  assert.equal(verifier.verify({challengeId:second,...codes}).status,400);
+  const third=(await verifier.create(sample)).body.challengeId;
+  assert.equal(verifier.verify({challengeId:third,...codes}).status,200);
+  assert.ok(verifier.check(third,sample));
+  ms+=901_000;
+  assert.equal(verifier.check(third,sample),null);
+});
+
+test('legacy SQLite quote history survives and is not marked verified',()=>{
+  const folder=mkdtempSync(join(tmpdir(),'malabar-legacy-'));
+  const path=join(folder,'legacy.sqlite');
+  const old=new DatabaseSync(path);
+  old.exec(`CREATE TABLE quotes (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
+    company TEXT NOT NULL, contact TEXT NOT NULL, email TEXT NOT NULL, product_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL, unit TEXT NOT NULL, destination TEXT NOT NULL, message TEXT NOT NULL) STRICT;
+    INSERT INTO quotes VALUES ('test-old','2026-12-05','new','Example','Buyer','buyer@example.com','door-mats',10,'pieces','NJ','Old quote');`);
+  old.close();
+  try{
+    const migrated=database(path);
+    const row=migrated.prepare('SELECT * FROM quotes').get();
+    assert.equal(row.id,'test-old');
+    assert.equal(row.phone,null);
+    assert.equal(row.verified_at,null);
+    assert.equal(row.verification_mode,null);
+    migrated.close();
+    database(path).close();
+  }finally{rmSync(folder,{recursive:true,force:true});}
 });

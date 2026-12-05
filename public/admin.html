@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Catalog admin | Malabar Coirs</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/admin.css"><script type="module" src="/admin.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Store administration | Malabar Coirs</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/admin.css"><script type="module" src="/admin.js"></script></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="header"><a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><nav aria-label="Admin links"><a class="secondary" href="/">View storefront</a><button class="button small" id="logout" type="button" hidden>Sign out</button></nav></header>
+<header class="header"><div class="wrap header-inner"><a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><nav class="main-nav" aria-label="Admin links"><a class="secondary" href="/">View storefront</a><button class="button small" id="logout" type="button" hidden>Sign out</button></nav></div></header>
 <main class="admin-main" id="main">
-<div class="admin-hero"><p class="eyebrow">Private workspace</p><h1>Catalog administration</h1><p>Manage the products and photos buyers see in your storefront.</p></div>
+<div class="admin-hero"><p class="eyebrow">Private workspace</p><h1>Store administration</h1><p>Manage the catalog and review incoming wholesale quotes.</p></div>
 <p id="admin-status" class="admin-status" role="status" aria-live="polite" tabindex="-1">Checking admin access…</p>
 <noscript><p>Enable JavaScript to manage the catalog.</p></noscript>
 <section class="admin-panel login-panel" id="login-panel" hidden>
@@ -18,7 +18,19 @@
 </form>
 </section>
 <div id="workspace" hidden>
-<div class="admin-grid">
+<nav class="panel-actions admin-sections" aria-label="Admin workspace">
+<button type="button" class="button small" id="catalog-view" aria-pressed="true">Catalog</button>
+<button type="button" class="button small secondary-button" id="quotes-view" aria-pressed="false">Quotes</button>
+</nav>
+<section class="admin-panel admin-quotes" id="admin-quotes" hidden aria-labelledby="quotes-title">
+<h2 id="quotes-title" tabindex="-1">Incoming quotes</h2><p>Review quote requests and their contact verification status. Pricing and payments are not enabled yet.</p>
+<p id="quote-list-state" role="status"></p>
+<ul id="quote-list" class="quote-list"></ul>
+<div class="panel-actions"><button class="button small secondary-button" id="previous-quotes" type="button" hidden>Previous</button>
+<button class="button small secondary-button" id="next-quotes" type="button" hidden>Next</button></div>
+<div id="quote-detail" class="quote-detail" hidden><h3 id="quote-detail-title" tabindex="-1">Quote details</h3><dl id="quote-fields"></dl></div>
+</section>
+<div class="admin-grid" id="admin-catalog">
 <section class="admin-panel" id="editor">
 <h2 id="editor-title" tabindex="-1">Add a product</h2>
 <form id="product-form" method="post" action="/api/admin/products">
@@ -37,5 +49,5 @@
 </div>
 </div>
 </main>
-<footer><a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><span>Catalog administration</span></footer>
+<footer class="footer"><div class="wrap footer-bottom"><a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><span>Store administration</span></div></footer>
 </body></html>

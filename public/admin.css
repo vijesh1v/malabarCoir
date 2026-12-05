@@ -27,3 +27,16 @@ input::file-selector-button{font:inherit;color:var(--pine);background:#e7eddd;bo
 .inventory .button{min-height:40px;padding:.38rem .62rem}
 @media(max-width:730px){.admin-grid{grid-template-columns:1fr}.admin-main{padding-top:2rem}.header nav>a:first-child{display:inline}.header nav{justify-content:flex-end}}
 @media(max-width:440px){.header{align-items:flex-start;flex-wrap:wrap}.admin-panel{padding:1rem}}
+.admin-sections { margin: 0 0 1rem; }
+.quote-list { list-style: none; margin: 0 0 .75rem; padding: 0; }
+.quote-list li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; border-top: 1px solid var(--line); padding-block: .7rem; }
+.quote-list small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.quote-detail { margin-top: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--paper); }
+.quote-detail h3 { margin: 0; overflow-wrap: anywhere; }
+.quote-detail dl { display: grid; grid-template-columns: minmax(6rem,.35fr) minmax(0,1fr); gap: .45rem 1rem; }
+.quote-detail dt { font-weight: 700; }
+.quote-detail dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media(max-width:420px) {
+  .quote-detail dl { grid-template-columns: 1fr; }
+  .quote-detail dd { margin-bottom: .55rem; }
+}

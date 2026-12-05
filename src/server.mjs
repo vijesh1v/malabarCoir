@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { adminApi, adminOrigin, catalogStore } from './admin.mjs';
+import { demoVerification,loopbackPeer,normalizeContacts } from './verification.mjs';
 import { publicContact } from './contact.mjs';
 const assets=new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
@@ -22,7 +23,7 @@ const headers={
 const units=new Set(['pieces','cartons','kilograms','pallets']);
 function validate(value, hasProduct) {
   if(!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const limits={company:120,contact:100,email:254,productId:55,unit:20,destination:120,message:1200};
+  const limits={company:120,contact:100,productId:55,unit:20,destination:120,message:1200};
   const result={};
   for(const [field,max] of Object.entries(limits)){
     const raw=value[field] ?? '';
@@ -31,12 +32,13 @@ function validate(value, hasProduct) {
     if(v.length>max || (!v && field!=='message') || (field!=='message' && /[\x00-\x1f\x7f]/.test(v))) return null;
     result[field]=v;
   }
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.email) || !hasProduct(result.productId) || !units.has(result.unit)) return null;
+  const contacts=normalizeContacts(value);
+  if(!contacts || !hasProduct(result.productId) || !units.has(result.unit)) return null;
   const q=value.quantity;
   if(!Number.isSafeInteger(q) || q<1 || q>1000000) return null;
   if(value.consent!==true) return null;
   result.quantity=q;
-  return result;
+  return {...result,...contacts};
 }
 async function readJson(req) {
   const chunks=[];
@@ -49,12 +51,16 @@ async function readJson(req) {
   try{return {body:JSON.parse(Buffer.concat(chunks).toString('utf8'))};}
   catch{return {};}
 }
-export function app(db,{allowedOrigin, rateMax=12, contactEnv}={}) {
+export function app(db,{allowedOrigin, rateMax=12, contactEnv,deliverDemo}={}) {
   const contactLinks=publicContact(contactEnv);
   const windows=new Map();
+  const verification=!allowedOrigin && typeof deliverDemo==='function' ? demoVerification(deliverDemo) : null;
+  const quoteRoutes=new Set(['/api/quotes','/api/verification/start','/api/verification/confirm']);
+  const demoRequest=req=>verification && loopbackPeer(req) && adminOrigin(req,undefined);
   const products=catalogStore(db);
   const handleAdmin=adminApi(db,{allowedOrigin});
-  const insert=db.prepare('INSERT INTO quotes (id,created_at,company,contact,email,product_id,quantity,unit,destination,message) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  const productName=db.prepare('SELECT name FROM products WHERE id=?');
+  const insert=db.prepare('INSERT INTO quotes (id,created_at,company,contact,email,product_id,quantity,unit,destination,message,phone,verified_at,verification_mode,product_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
   return createServer({requestTimeout:12000,headersTimeout:8000,maxHeaderSize:8192},async(req,res)=>{
     const send=(status,payload)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(payload));};
     const path=(req.url || '').split('?')[0];
@@ -80,23 +86,34 @@ export function app(db,{allowedOrigin, rateMax=12, contactEnv}={}) {
         db.prepare('SELECT 1').get();
         return send(200,{status:'ok'});
       }
-      if(path!=='/api/quotes' || req.method!=='POST')return send(404,{error:'Not found.'});
+      if(req.method==='GET' && path==='/api/verification/status')return send(200,{mode:demoRequest(req)?'local-demo':'unavailable'});
+      if(!quoteRoutes.has(path) || req.method!=='POST')return send(404,{error:'Not found.'});
       const origin=req.headers.origin;
-      const expected=allowedOrigin || 'http://'+req.headers.host;
-      if(req.headers['sec-fetch-site']==='cross-site' || (origin && origin!==expected))return send(403,{error:'Request origin not allowed.'});
+      const expected=demoRequest(req);
+      if(!expected)return send(503,{error:'Buyer contact verification is not available.'});
+      if(req.headers['sec-fetch-site']==='cross-site' || origin!==expected)return send(403,{error:'Request origin not allowed.'});
       if(req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json')return send(415,{error:'Send JSON.'});
       if(Number(req.headers['content-length'])>8192){req.resume();return send(413,{error:'Request is too large.'});}
-      const now=Date.now(), ip=req.socket.remoteAddress || 'unknown';
+      const now=Date.now(), ip=path+':'+(req.socket.remoteAddress || 'unknown');
       for(const [key,item] of windows) if(item.until<=now)windows.delete(key);
       const entry=windows.get(ip) || {count:0,until:now+600000};
       if(entry.count>=rateMax || (!windows.has(ip) && windows.size>=2000))return send(429,{error:'Too many requests. Try again later.'});
       entry.count++;windows.set(ip,entry);
       const input=await readJson(req);
       if(input.oversize)return send(413,{error:'Request is too large.'});
+      if(path!=='/api/quotes'){
+        const result=path.endsWith('/start')?await verification.create(input.body):verification.verify(input.body);
+        return send(result.status,result.body ?? {error:result.error});
+      }
       const q=validate(input.body,products.has);
       if(!q)return send(400,{error:'Check your contact details, product, quantity and consent.'});
+      const proof=input.body.challengeId;
+      const verifiedAt=verification.check(proof,q);
+      if(!verifiedAt)return send(403,{error:'Verify both your email and phone before submitting.',code:'verification_required'});
       const id='MC-'+randomUUID();
-      insert.run(id,new Date().toISOString(),q.company,q.contact,q.email,q.productId,q.quantity,q.unit,q.destination,q.message);
+      insert.run(id,new Date().toISOString(),q.company,q.contact,q.email,q.productId,q.quantity,q.unit,q.destination,q.message,
+        q.phone,verifiedAt,'local-demo',productName.get(q.productId).name);
+      verification.consume(proof);
       return send(201,{reference:id});
     }catch{
       console.error('Request failed:',req.method,path.startsWith('/api/')?'API route':'site route');

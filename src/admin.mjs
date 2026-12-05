@@ -99,6 +99,11 @@ export function adminApi(db,{allowedOrigin}={}) {
   const lookup=db.prepare(select+' WHERE id=?');
   const add=db.prepare('INSERT INTO products (id,category,name,description,badge,photo_id,photo,position) VALUES (?,?,?,?,?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM products))');
   const change=db.prepare('UPDATE products SET category=?, name=?, description=?, badge=?, active=?, photo_id=COALESCE(?,photo_id), photo=COALESCE(?,photo) WHERE id=?');
+  const quotePageSize=25;
+  const quoteFields='q.id,q.created_at,q.status,q.company,q.product_id,q.quantity,q.unit,q.verification_mode,COALESCE(q.product_name,p.name,q.product_id) AS product_name';
+  const quoteJoin=' FROM quotes q LEFT JOIN products p ON p.id=q.product_id';
+  const quoteList=db.prepare('SELECT '+quoteFields+quoteJoin+' ORDER BY q.created_at DESC,q.id DESC LIMIT ? OFFSET ?');
+  const quoteDetail=db.prepare('SELECT '+quoteFields+',q.contact,q.email,q.phone,q.verified_at,q.destination,q.message'+quoteJoin+' WHERE q.id=?');
   const sessions=new Map(), attempts=new Map();
   let busy=0, imageBusy=0;
   const fakeSalt=token(), fakeDigest=token()+token();
@@ -163,13 +168,26 @@ export function adminApi(db,{allowedOrigin}={}) {
       res.setHeader('Set-Cookie',cookie(name,next.id,lifetime/1000,secure));
       return send(200,{username:configured.username,csrf:next.csrf});
     }
-    if(!current)return send(401,{error:'Sign in to manage the catalog.'});
+    if(!current)return send(401,{error:'Sign in to access the admin workspace.'});
     if(method==='POST' && !equal(req.headers['x-csrf-token'],current.csrf))
       return send(403,{error:'Session could not be verified. Refresh and try again.'});
     if(path==='/api/admin/logout' && method==='POST'){
       sessions.delete(current.key);
       res.setHeader('Set-Cookie',cookie(name,'',0,secure));
       return send(200,{ok:true});
+    }
+    if(method==='GET' && (path==='/api/admin/quotes' || path.startsWith('/api/admin/quotes/'))){
+      if(req.headers['sec-fetch-site']==='cross-site' || (req.headers.origin && req.headers.origin!==expected))
+        return send(403,{error:'Request origin not allowed.'});
+      if(path==='/api/admin/quotes'){
+        const page=new URL(req.url,expected).searchParams.get('page') ?? '1';
+        if(!/^[1-9]\d{0,4}$/.test(page))return send(400,{error:'Invalid quote page.'});
+        const rows=quoteList.all(quotePageSize+1,(Number(page)-1)*quotePageSize);
+        return send(200,{quotes:rows.slice(0,quotePageSize),page:Number(page),hasNext:rows.length>quotePageSize});
+      }
+      const id=path.slice('/api/admin/quotes/'.length);
+      const quote=id.startsWith('MC-') && photoPattern.test(id.slice(3))?quoteDetail.get(id):null;
+      return quote?send(200,{quote}):send(404,{error:'Quote not found.'});
     }
     if(path==='/api/admin/products' && method==='GET')return send(200,{products:browse.all().map(view)});
     const existingId=path.startsWith('/api/admin/products/')?path.slice('/api/admin/products/'.length):'';

@@ -15,7 +15,8 @@ const green=await sharp({create:{width:16,height:12,channels:3,background:'#5577
 const photo=green.toString('base64');
 const product={name:'Sample grow bag',category:'Grow Bags',description:'A test listing.\nOnly for local tests.',photo};
 async function setup(t,file=':memory:'){
-  const db=database(file), server=app(db);
+  let codes;
+  const db=database(file), server=app(db,{deliverDemo:value=>{codes=value;}});
   server.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();});
   const root='http://127.0.0.1:'+server.address().port;
@@ -32,12 +33,17 @@ async function setup(t,file=':memory:'){
     const body=await r.json();
     return {Cookie:cookie.split(';')[0],'X-CSRF-Token':body.csrf};
   }
-  return {db,root,get,post,login};
+  async function verify(quote){
+    const {challengeId}=await (await post('/api/verification/start',quote)).json();
+    assert.equal((await post('/api/verification/confirm',{challengeId,...codes})).status,200);
+    return challengeId;
+  }
+  return {db,root,get,post,login,verify};
 }
 
 test('requires explicit account setup and serves protected catalog controls',async t=>{
   const {db,get,post,login}=await setup(t);
-  const view=await get('/admin');assert.equal(view.status,200);assert.match(await view.text(),/Catalog administration/);
+  const view=await get('/admin');assert.equal(view.status,200);assert.match(await view.text(),/Store administration/);
   const state=await (await get('/api/admin/session')).json();
   assert.deepEqual(state,{configured:false,authenticated:false});
   assert.equal((await post('/api/admin/login',{username:'admin',password:passphrase})).status,503);
@@ -65,7 +71,7 @@ test('blocks untrusted origins and forged or missing write tokens',async t=>{
   assert.equal(adminOrigin({headers:{host:'internal'}},'https://malabar.example'),'https://malabar.example');
 });
 test('validates images, saves an item, and updates the public catalog and quote flow',async t=>{
-  const {db,get,post,login}=await setup(t);
+  const {db,get,post,login,verify}=await setup(t);
   await setAdmin(db,'admin',passphrase);
   const auth=await login();
   assert.equal((await post('/api/admin/products',{...product,photo:undefined},auth)).status,400);
@@ -80,10 +86,26 @@ test('validates images, saves an item, and updates the public catalog and quote 
   const picture=await get(item.photoUrl);
   assert.equal(picture.headers.get('content-type'),'image/webp');
   assert.equal((await sharp(Buffer.from(await picture.arrayBuffer())).metadata()).width,16);
-  const quote={company:'Example',contact:'Buyer',email:'buyer@example.com',productId:item.id,quantity:10,unit:'cartons',destination:'Newark, NJ',consent:true};
-  assert.equal((await post('/api/quotes',quote)).status,201);
+  const quote={company:'Example',contact:'Buyer',email:'buyer@example.com',phone:'+12025550123',productId:item.id,quantity:10,unit:'cartons',destination:'Newark, NJ',consent:true};
+  const submitted=await post('/api/quotes',{...quote,challengeId:await verify(quote)});
+  assert.equal(submitted.status,201);
+  const {reference}=await submitted.json();
+  assert.equal((await get('/api/admin/quotes')).status,401);
+  assert.equal((await get('/api/admin/quotes/'+reference)).status,401);
+  assert.equal((await get('/api/admin/quotes?page=0',auth)).status,400);
+  assert.equal((await get('/api/admin/quotes',{...auth,Origin:'https://other.example'})).status,403);
+  const {quotes}=await (await get('/api/admin/quotes',auth)).json();
+  assert.equal(quotes[0].id,reference);
+  assert.equal(quotes[0].email,undefined);
+  assert.equal(quotes[0].phone,undefined);
+  const detail=await (await get('/api/admin/quotes/'+reference,auth)).json();
+  assert.equal(detail.quote.email,quote.email);
+  assert.equal(detail.quote.phone,quote.phone);
+  assert.equal(detail.quote.verification_mode,'local-demo');
+  assert.equal((await get('/api/admin/quotes/not-a-reference',auth)).status,404);
   const hidden=await post('/api/admin/products/'+item.id,{...product,name:'Renamed bag',photo:undefined,active:false},auth);
   assert.equal(hidden.status,200);
+  assert.equal((await (await get('/api/admin/quotes/'+reference,auth)).json()).quote.product_name,product.name);
   assert.equal((await get(item.photoUrl)).status,404);
   assert.equal((await post('/api/quotes',quote)).status,400);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM quotes WHERE product_id=?').get(item.id).n,1);

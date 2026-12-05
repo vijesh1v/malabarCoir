@@ -4,6 +4,88 @@ const logout=$('logout'), state=$('admin-status'), entries=$('admin-products');
 const save=$('save-product'), file=editor.elements.namedItem('photo');
 const cancel=$('cancel-edit'), submit=login.querySelector('button');
 let csrf='', selected=null, products=[];
+let quotePage=1, quoteListVersion=0, detailVersion=0;
+const quotes=$('admin-quotes'), quoteList=$('quote-list'), quoteDetail=$('quote-detail');
+const quoteStatus=$('quote-list-state'), previous=$('previous-quotes'), next=$('next-quotes');
+const catalogView=$('catalog-view'), quotesView=$('quotes-view');
+function clearQuoteDetail(){
+  detailVersion++;
+  quoteDetail.hidden=true;
+  $('quote-detail-title').textContent='Quote details';
+  $('quote-fields').replaceChildren();
+}
+function clearQuoteList(){
+  quoteListVersion++;
+  quoteStatus.textContent='';
+  quoteList.replaceChildren();
+  previous.hidden=true;next.hidden=true;
+  clearQuoteDetail();
+}
+function showSection(showQuotes){
+  $('admin-catalog').hidden=showQuotes;
+  quotes.hidden=!showQuotes;
+  catalogView.classList.toggle('secondary-button',showQuotes);
+  quotesView.classList.toggle('secondary-button',!showQuotes);
+  catalogView.setAttribute('aria-pressed',String(!showQuotes));
+  quotesView.setAttribute('aria-pressed',String(showQuotes));
+  if(!showQuotes)clearQuoteList();
+}
+function displayTime(raw){
+  const date=new Date(raw);
+  return raw && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'Not available';
+}
+const verificationLabel=q=>q.verification_mode==='local-demo'?'Local demo only (no email or SMS sent)':'Not verified';
+async function readQuote(id){
+  clearQuoteDetail();
+  const version=detailVersion;
+  quoteStatus.textContent='Loading quote details…';
+  try{
+    const {quote:q}=await call('quotes/'+encodeURIComponent(id));
+    if(version!==detailVersion || quotes.hidden || workspace.hidden)return;
+    quoteStatus.textContent='';
+    $('quote-detail-title').textContent='Quote '+q.id;
+    const fields=$('quote-fields');
+    for(const [label,value] of [
+      ['Received',displayTime(q.created_at)],['Status',q.status],['Company',q.company],['Contact',q.contact],
+      ['Email',q.email],['Phone',q.phone ?? 'Not collected'],['Verification',verificationLabel(q)],
+      ...(q.verified_at ? [['Demo check completed',displayTime(q.verified_at)]] : []),
+      ['Product',q.product_name],['Quantity',q.quantity+' '+q.unit],['Destination',q.destination],['Notes',q.message || 'None']
+    ])fields.append(element('dt',label),element('dd',value));
+    quoteDetail.hidden=false;
+    $('quote-detail-title').focus();
+  }catch(e){if(version===detailVersion && !workspace.hidden)quoteStatus.textContent=e.message;}
+}
+async function browseQuotes(page){
+  clearQuoteList();
+  const version=quoteListVersion;
+  quoteStatus.textContent='Loading quotes…';
+  try{
+    const result=await call('quotes?page='+page);
+    if(version!==quoteListVersion || quotes.hidden || workspace.hidden)return;
+    quotePage=result.page;
+    previous.hidden=quotePage<2;
+    next.hidden=!result.hasNext;
+    quoteStatus.textContent=result.quotes.length?'Page '+quotePage+' · '+result.quotes.length+' shown':quotePage===1?'No quotes yet.':'No quotes on this page.';
+    for(const q of result.quotes){
+      const li=element('li'), info=element('div');
+      info.append(element('strong',q.company+' · '+q.product_name),
+        element('small',displayTime(q.created_at)+' · '+q.quantity+' '+q.unit+' · '+q.status),
+        element('small',q.id+' · '+verificationLabel(q)));
+      const open=element('button','View quote');
+      open.type='button';open.className='button small secondary-button';
+      open.setAttribute('aria-label','View quote '+q.id);
+      open.addEventListener('click',()=>readQuote(q.id));
+      li.append(info,open);quoteList.append(li);
+    }
+  }catch(e){if(version===quoteListVersion && !workspace.hidden)quoteStatus.textContent=e.message;}
+}
+catalogView.addEventListener('click',()=>showSection(false));
+quotesView.addEventListener('click',()=>{
+  showSection(true);$('quotes-title').focus();browseQuotes(1);
+});
+previous.addEventListener('click',()=>browseQuotes(Math.max(1,quotePage-1)));
+next.addEventListener('click',()=>browseQuotes(quotePage+1));
+
 
 function say(message,error=false){
   state.textContent=message;
@@ -33,7 +115,7 @@ async function call(path,method='GET',body) {
   return data;
 }
 function signedOut(message,failed=false){
-  csrf='';products=[];entries.replaceChildren();setEditor();
+  csrf='';products=[];entries.replaceChildren();setEditor();showSection(false);
   panel.hidden=false;workspace.hidden=true;logout.hidden=true;login.reset();
   say(message,failed);
 }

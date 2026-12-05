@@ -139,3 +139,9 @@ input, select, textarea { min-width: 0; width: 100%; min-height: 44px; padding: 
   .footer-nav { flex-direction: row; flex-wrap: wrap; gap: .45rem 1rem; }
 }
 @media (max-width: 470px) { .cards, .grid { grid-template-columns: 1fr; } }
+.verify-panel { min-inline-size: 0; margin: 0; padding: .85rem; border: 1px solid var(--line); border-radius: .6rem; }
+.verify-panel legend { font-weight: 740; padding-inline: .25rem; }
+.verify-help, #verification-state { color: var(--muted); font-size: .88rem; margin: .55rem 0; }
+#code-panel { margin-top: .85rem; }
+#confirm-codes { margin-top: .75rem; }
+.quote-step { margin-top: .2rem; }

@@ -1,6 +1,6 @@
 {
   "name": "malabar-coirs",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/main.mjs",
+    "start:demo": "node src/main.mjs --local-otp-demo",
     "test": "node --test",
     "quotes": "node src/quotes.mjs",
     "admin:setup": "node src/admin-setup.mjs"
