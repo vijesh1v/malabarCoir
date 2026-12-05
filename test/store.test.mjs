@@ -18,9 +18,10 @@ async function setup(t,options,file=':memory:'){
 test('storefront, assets, catalog and health are served',async t=>{
   const {url}=await setup(t);
   const page=await fetch(url);
-  assert.equal(page.status,200);assert.match(await page.text(),/Malabar Coirs/);
+  assert.equal(page.status,200);const html=await page.text();
+  for(const part of [/Malabar Coirs/,/id="about"/,/id="contact"/,/<header/,/<footer/])assert.match(html,part);
   assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
-  for(const asset of ['styles.css','app.js','coir.svg'])assert.equal((await fetch(url+'/'+asset)).status,200);
+  for(const asset of ['styles.css','app.js','contact.js','coir.svg'])assert.equal((await fetch(url+'/'+asset)).status,200);
   const list=await (await fetch(url+'/api/products')).json();
   assert.equal(list.products.length,3);
   assert.deepEqual(await (await fetch(url+'/health')).json(),{status:'ok'});
@@ -65,4 +66,31 @@ test('rate limit rejects subsequent rapid submissions',async t=>{
   assert.equal((await post()).status,201);
   assert.equal((await post()).status,429);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM quotes').get().n,2);
+});
+test('unconfigured contact links are not published',async t=>{
+  const {url}=await setup(t);
+  const r=await fetch(url+'/api/contact');
+  assert.equal(r.status,200);
+  assert.deepEqual(await r.json(),{links:[]});
+});
+test('only configured, valid public contact destinations are published',async t=>{
+  const {url}=await setup(t,{contactEnv:{
+    CONTACT_WHATSAPP:'+15550100100', CONTACT_INSTAGRAM:'https://www.instagram.com/sample_coirs/?utm_source=test#bio',
+    CONTACT_FACEBOOK:'https://www.facebook.com/profile.php?id=12345&tracking=yes',
+    CONTACT_EMAIL:'sales@example.com', DB_PATH:'should-not-leak'
+  }});
+  assert.deepEqual(await (await fetch(url+'/api/contact')).json(),{links:[
+    {label:'WhatsApp',href:'https://wa.me/15550100100'},
+    {label:'Instagram',href:'https://www.instagram.com/sample_coirs/'},
+    {label:'Facebook',href:'https://www.facebook.com/profile.php?id=12345'},
+    {label:'Email',href:'mailto:sales@example.com'}
+  ]});
+});
+test('invalid contact settings are omitted',async t=>{
+  const {url}=await setup(t,{contactEnv:{
+    CONTACT_WHATSAPP:'+1 555 0100100', CONTACT_INSTAGRAM:'javascript:alert(1)',
+    CONTACT_FACEBOOK:'https://facebook.com@other.example/malabar',
+    CONTACT_EMAIL:'sales@example.com?bcc=other@example.com'
+  }});
+  assert.deepEqual(await (await fetch(url+'/api/contact')).json(),{links:[]});
 });

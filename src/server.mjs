@@ -2,9 +2,11 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { adminApi, adminOrigin, catalogStore } from './admin.mjs';
+import { publicContact } from './contact.mjs';
 const assets=new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
   ['/styles.css',['styles.css','text/css; charset=utf-8']],
+  ['/contact.js',['contact.js','text/javascript; charset=utf-8']],
   ['/app.js',['app.js','text/javascript; charset=utf-8']],
   ['/admin',['admin.html','text/html; charset=utf-8']],
   ['/admin/',['admin.html','text/html; charset=utf-8']],
@@ -47,7 +49,8 @@ async function readJson(req) {
   try{return {body:JSON.parse(Buffer.concat(chunks).toString('utf8'))};}
   catch{return {};}
 }
-export function app(db,{allowedOrigin, rateMax=12}={}) {
+export function app(db,{allowedOrigin, rateMax=12, contactEnv}={}) {
+  const contactLinks=publicContact(contactEnv);
   const windows=new Map();
   const products=catalogStore(db);
   const handleAdmin=adminApi(db,{allowedOrigin});
@@ -71,6 +74,7 @@ export function app(db,{allowedOrigin, rateMax=12}={}) {
         res.writeHead(200,{...headers,'Content-Type':mime,'Content-Length':body.length});
         return res.end(req.method==='HEAD'?undefined:body);
       }
+      if(req.method==='GET' && path==='/api/contact')return send(200,{links:contactLinks});
       if(req.method==='GET' && path==='/api/products')return send(200,{products:products.list()});
       if(req.method==='GET' && path==='/health'){
         db.prepare('SELECT 1').get();

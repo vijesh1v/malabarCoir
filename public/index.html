@@ -1,24 +1,85 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Explore the Malabar Coirs wholesale catalog and request a bulk quote."><title>Malabar Coirs | Coir for wholesale</title><link rel="stylesheet" href="/styles.css"><script type="module" src="/app.js"></script></head>
-<body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Malabar Coirs is a Kerala-based wholesale catalog for coir mats, coco peat and coconut fiber. Explore products and request a bulk quote.">
+  <meta name="theme-color" content="#173c30">
+  <title>Malabar Coirs | Kerala Coir for Wholesale Buyers</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+  <script type="module" src="/contact.js"></script>
+</head>
+<body id="top">
 <a class="skip" href="#main">Skip to content</a>
-<header class="header"><a class="brand" href="/" aria-label="Malabar Coirs home"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><nav aria-label="Main"><a href="#catalog">Products</a><a class="button small" href="#quote">Request a quote</a></nav></header>
-<main id="main">
-<section class="hero">
-<div class="hero-copy"><p class="eyebrow">Kerala, India · Wholesale inquiries</p><h1>Coir products.<br><em>Built for bulk.</em></h1><p>Explore coir mats, growing media and fiber for your business. Tell us what you need and where it’s going.</p><div class="actions"><a class="button" href="#catalog">Browse products</a><a class="secondary" href="#quote">Request a bulk quote</a></div></div>
-<div class="hero-art"><img src="/coir.svg" alt="" width="640" height="475"><p>Illustration · Natural coconut fiber</p></div>
-</section>
-<section class="band" aria-label="Who we serve"><span>Coir sourcing</span><span>Wholesale &amp; distribution</span><span>U.S. buyer inquiries</span></section>
-<section class="section" id="catalog"><div class="section-head"><div><p class="eyebrow">Product catalog</p><h2>Find the right coir product</h2></div><p>Specifications, availability, minimum orders and freight are confirmed by quote.</p></div>
+<header class="header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/" aria-label="Malabar Coirs home"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a>
+    <nav class="main-nav" aria-label="Main">
+      <a href="#catalog">Products</a><a href="#about">About Us</a><a href="#contact">Contact Us</a>
+      <a class="button small" href="#quote">Request a Quote</a>
+    </nav>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  <section class="hero wrap" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="eyebrow">Kerala, India <span aria-hidden="true">/</span> B2B wholesale</p>
+      <h1 id="hero-title">Rooted in Kerala.<br><em>Built for bulk.</em></h1>
+      <p>Explore coir mats, coco peat and coconut fiber for your business. Tell us what you’re sourcing and where it needs to go.</p>
+      <div class="actions"><a class="button" href="#catalog">Browse Products <span aria-hidden="true">→</span></a><a class="secondary" href="#quote">Get a Bulk Quote</a></div>
+      <a class="hero-contact" href="#contact">Get in touch <span aria-hidden="true">→</span></a>
+      <ul class="contact-links hero-links" data-contact-links hidden aria-label="Business contact links"></ul>
+    </div>
+    <figure class="hero-art">
+      <img src="/coir.svg" alt="Illustration of natural coconut fiber and a woven coir mat" width="640" height="475">
+      <figcaption><span>THE MATERIAL</span><span>Coconut coir</span></figcaption>
+    </figure>
+  </section>
+  <div class="band">
+    <ul class="wrap" aria-label="Product categories"><li>Coir Mats</li><li>Coco Peat</li><li>Coconut Fiber</li></ul>
+  </div>
+<section class="section" id="catalog"><div class="section-head"><div><p class="eyebrow">Product catalog</p><h2>Explore the catalog</h2></div><p>Specifications, availability, minimum orders and freight are confirmed by quote.</p></div>
 <div class="filters" id="filters" aria-label="Filter products"></div><p id="catalog-state" role="status">Loading products…</p><div class="cards" id="products"></div><noscript>Enable JavaScript to view products and submit a test quote.</noscript></section>
+  <section class="about" id="about" aria-labelledby="about-title">
+    <div class="wrap about-inner">
+      <div>
+        <p class="eyebrow">About Us</p>
+        <h2 id="about-title">Kerala coir for<br><em>wholesale buyers.</em></h2>
+        <p>Malabar Coirs is a Kerala-based business focused on making it easier for retailers, distributors and other trade buyers to source coir. Our starting range includes mats, coco peat and coconut fiber.</p>
+        <p>We welcome U.S. wholesale inquiries. Tell us the specifications, estimated volume and delivery destination so we can discuss availability, packaging and freight.</p>
+      </div>
+      <aside class="about-card">
+        <p class="eyebrow">Working with us</p>
+        <ol><li><strong>Choose a product</strong><span>Start with the catalog.</span></li><li><strong>Share your requirements</strong><span>Include quantity, specs and destination.</span></li><li><strong>Request pricing</strong><span>Confirm order and shipping details before buying.</span></li></ol>
+      </aside>
+    </div>
+  </section>
 <section class="quote section" id="quote"><div><p class="eyebrow">Wholesale inquiries</p><h2>Tell us what<br>you’re sourcing.</h2><p>Share a product, estimated quantity, and delivery location. This is a request for pricing, not an order or payment.</p><div class="preview-note"><strong>Private test build</strong><p>Use sample contact details only. Test requests are saved for review but no emails are sent.</p></div></div>
 <form id="quote-form"><div class="grid"><label>Company<input name="company" autocomplete="organization" maxlength="120" required></label><label>Contact name<input name="contact" autocomplete="name" maxlength="100" required></label></div><label>Work email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
-<label>Product<select name="productId" required><option value="">Select a product</option></select></label>
-<div class="grid"><label>Estimated quantity<input name="quantity" type="number" min="1" max="1000000" step="1" required></label><label>Unit<select name="unit" required><option value="">Select unit</option><option value="pieces">Pieces</option><option value="cartons">Cartons</option><option value="kilograms">Kilograms</option><option value="pallets">Pallets</option></select></label></div>
+<label><b id="quote-product-label">Product</b><select name="productId" aria-labelledby="quote-product-label" required><option value="">Select a product</option></select></label>
+<div class="grid"><label>Estimated quantity<input name="quantity" type="number" min="1" max="1000000" step="1" required></label><label><b id="quote-unit-label">Unit</b><select name="unit" aria-labelledby="quote-unit-label" required><option value="">Select unit</option><option value="pieces">Pieces</option><option value="cartons">Cartons</option><option value="kilograms">Kilograms</option><option value="pallets">Pallets</option></select></label></div>
 <label>Delivery city, state and country<input name="destination" autocomplete="off" maxlength="120" placeholder="e.g. Newark, NJ, United States" required></label>
 <label>Additional details <span>(optional)</span><textarea name="message" maxlength="1200" rows="3" placeholder="Size, packaging or delivery requirements"></textarea></label>
 <label class="check"><input name="consent" type="checkbox" required><span>I agree to store this test information so the site owner can review this request.</span></label>
 <button class="button" type="submit" disabled>Submit test quote</button><p id="form-state" role="status" aria-live="polite" tabindex="-1"></p></form></section>
-</main><footer><a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><span>Wholesale catalog · Private test build</span></footer>
-</body></html>
+  <section class="contact section" id="contact" aria-labelledby="contact-title">
+    <div><p class="eyebrow">Contact Us</p><h2 id="contact-title">Let’s talk coir.</h2><p>Have a question about sizes, samples or bulk supply? Include the product and destination so we can help you with the right details.</p></div>
+    <div class="contact-panel">
+      <p class="eyebrow">Sales inquiries</p>
+      <p id="contact-fallback">Use the bulk quote form to share your requirements.</p>
+      <ul class="contact-links" data-contact-links hidden aria-label="Business contact links"></ul>
+      <a class="button" href="#quote">Go to Quote Form <span aria-hidden="true">↑</span></a>
+    </div>
+  </section>
+</main>
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div><a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><p>Coir for wholesale. Based in Kerala, India.</p></div>
+    <nav class="footer-nav" aria-label="Footer"><a href="#catalog">Products</a><a href="#about">About Us</a><a href="#contact">Contact Us</a><a href="#quote">Request a Quote</a></nav>
+    <div><p class="eyebrow">Get in touch</p><ul class="contact-links" data-contact-links hidden aria-label="Business contact links"></ul><a class="secondary footer-contact" href="#contact">Contact options</a></div>
+  </div>
+  <div class="wrap footer-bottom"><span>Malabar Coirs · Private test build</span><a href="#top">Back to top <span aria-hidden="true">↑</span></a></div>
+</footer>
+</body>
+</html>
