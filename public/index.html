@@ -40,7 +40,8 @@
     <ul class="wrap" aria-label="Product categories"><li>Coir Mats</li><li>Coco Peat</li><li>Coconut Fiber</li></ul>
   </div>
 <section class="section" id="catalog"><div class="section-head"><div><p class="eyebrow">Product catalog</p><h2>Explore the catalog</h2></div><p>Specifications, availability, minimum orders and freight are confirmed by quote.</p></div>
-<div class="filters" id="filters" aria-label="Filter products"></div><p id="catalog-state" role="status">Loading products…</p><div class="cards" id="products"></div><noscript>Enable JavaScript to view products and submit a test quote.</noscript></section>
+<div class="catalog-nav" id="catalog-nav" hidden><button class="button small catalog-back" id="all-categories" type="button">← All categories</button><h3 id="category-heading" tabindex="-1"></h3></div>
+<p id="catalog-state" role="status">Loading categories…</p><div class="cards" id="products"></div><noscript>Enable JavaScript to view products and submit a test quote.</noscript></section>
   <section class="about" id="about" aria-labelledby="about-title">
     <div class="wrap about-inner">
       <div>
@@ -74,7 +75,12 @@
 </fieldset>
 <p class="eyebrow quote-step">2. Add your quote details</p>
 <div class="grid"><label>Company<input name="company" autocomplete="organization" maxlength="120" required></label><label>Contact name<input name="contact" autocomplete="name" maxlength="100" required></label></div>
-<label><b id="quote-product-label">Product</b><select name="productId" aria-labelledby="quote-product-label" required><option value="">Select a product</option></select></label>
+<fieldset class="quote-chooser"><legend>Choose the product to quote</legend>
+<label>Category<select data-quote-category required disabled><option value="">Choose a category</option></select></label>
+<label data-quote-chooser hidden>Product<select name="productId" required disabled><option value="">Choose a category first</option></select></label>
+<div class="quote-product-gallery" data-quote-products hidden></div>
+<div class="quote-product-preview" data-quote-preview role="region" aria-label="Selected product" hidden></div>
+</fieldset>
 <div class="grid"><label>Estimated quantity<input name="quantity" type="number" min="1" max="1000000" step="1" required></label><label><b id="quote-unit-label">Unit</b><select name="unit" aria-labelledby="quote-unit-label" required><option value="">Select unit</option><option value="pieces">Pieces</option><option value="cartons">Cartons</option><option value="kilograms">Kilograms</option><option value="pallets">Pallets</option></select></label></div>
 <label>Delivery city, state and country<input name="destination" autocomplete="off" maxlength="120" placeholder="e.g. Newark, NJ, United States" required></label>
 <label>Additional details <span>(optional)</span><textarea name="message" maxlength="1200" rows="3" placeholder="Size, packaging or delivery requirements"></textarea></label>

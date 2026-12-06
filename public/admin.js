@@ -3,7 +3,11 @@ const login=$('login'), panel=$('login-panel'), workspace=$('workspace'), editor
 const logout=$('logout'), state=$('admin-status'), entries=$('admin-products');
 const save=$('save-product'), file=editor.elements.namedItem('photo');
 const cancel=$('cancel-edit'), submit=login.querySelector('button');
-let csrf='', selected=null, products=[];
+const searchProducts=$('search-products');
+const coverForm=$('category-cover-form'),coverSelect=coverForm.elements.namedItem('category');
+const coverInput=coverForm.elements.namedItem('photo'),coverSave=coverForm.querySelector('[type=submit]');
+const coverReset=$('reset-cover'),coverState=$('cover-state');
+let csrf='', selected=null, products=[],categories=[],savingCover=false;
 let quotePage=1, quoteListVersion=0, detailVersion=0;
 const quotes=$('admin-quotes'), quoteList=$('quote-list'), quoteDetail=$('quote-detail');
 const quoteStatus=$('quote-list-state'), previous=$('previous-quotes'), next=$('next-quotes');
@@ -243,7 +247,7 @@ async function call(path,method='GET',body) {
   return data;
 }
 function signedOut(message,failed=false){
-  csrf='';products=[];entries.replaceChildren();setEditor();shippingFilter.value='all';showSection(false);
+  csrf='';products=[];categories=[];searchProducts.value='';$('product-count').textContent='';coverForm.reset();updateCoverState();entries.replaceChildren();setEditor();shippingFilter.value='all';showSection(false);
   panel.hidden=false;workspace.hidden=true;logout.hidden=true;login.reset();
   say(message,failed);
 }
@@ -256,7 +260,7 @@ async function signedIn(user){
 function setEditor(p=null,focus=false) {
   selected=p;
   editor.reset();
-  for(const key of ['name','category','badge','description'])editor.elements.namedItem(key).value=p?.[key]||'';
+  for(const key of ['name','sku','category','badge','description'])editor.elements.namedItem(key).value=p?.[key]||'';
   editor.elements.namedItem('active').checked=p?.active??true;
   $('visibility').hidden=!p;cancel.hidden=!p;
   file.required=!p;
@@ -266,26 +270,43 @@ function setEditor(p=null,focus=false) {
   if(focus)$('editor-title').focus();
 }
 async function refresh(){
-  ({products}=await call('products'));
+  ({products,categories}=await call('products'));
+  const previous=coverSelect.value;
+  const empty=element('option','Choose a category');empty.value='';
+  coverSelect.replaceChildren(empty);
+  for(const category of categories){
+    const option=element('option',category.name);option.value=category.name;coverSelect.append(option);
+  }
+  if(categories.some(c=>c.name===previous))coverSelect.value=previous;
+  updateCoverState();
   entries.replaceChildren();
   $('category-options').replaceChildren();
   for(const category of [...new Set(products.map(p=>p.category))]){
     const o=element('option');o.value=category;$('category-options').append(o);
   }
-  for(const p of products){
-    const item=element('li'), thumbnail=element(p.photoUrl&&p.active?'img':'span');
+  renderProducts();
+}
+function renderProducts(){
+  entries.replaceChildren();
+  const filter=searchProducts.value.trim().toLowerCase();
+  const shown=products.filter(p=>[p.name,p.sku,p.category].some(value=>value?.toLowerCase().includes(filter)));
+  $('product-count').textContent=shown.length+' of '+products.length+' products';
+  for(const p of shown){
+    const thumb=(p.active&&p.photoUrl)||(!p.photoUrl&&p.sampleUrl);
+    const item=element('li'), thumbnail=element(thumb?'img':'span');
     thumbnail.className='thumb';
-    if(thumbnail.tagName==='IMG'){thumbnail.src=p.photoUrl;thumbnail.alt='';thumbnail.loading='lazy';}
+    if(thumbnail.tagName==='IMG'){thumbnail.src=thumb;thumbnail.alt='';thumbnail.loading='lazy';}
     else thumbnail.setAttribute('aria-hidden','true');
     const details=element('div');
     details.className='product-details';
-    details.append(element('strong',p.name),element('small',p.category+' · '+(p.active?'Visible':'Hidden')));
+    details.append(element('strong',p.name),element('small',[p.category,p.sku,p.active?'Visible':'Hidden',p.sampleUrl&&!p.photoUrl?'Sample illustration':null].filter(Boolean).join(' · ')));
     const edit=element('button','Edit');
     edit.type='button';edit.className='button secondary-button';edit.setAttribute('aria-label','Edit '+p.name);
     edit.addEventListener('click',()=>setEditor(p,true));
     item.append(thumbnail,details,edit);entries.append(item);
   }
 }
+searchProducts.addEventListener('input',renderProducts);
 function imageData(blob){
   return new Promise((resolve,reject)=>{
     const reader=new FileReader();
@@ -294,6 +315,34 @@ function imageData(blob){
     reader.readAsDataURL(blob);
   });
 }
+function updateCoverState(){
+  const selectedCategory=categories.find(c=>c.name===coverSelect.value);
+  coverReset.hidden=!selectedCategory?.coverUrl;
+  coverReset.disabled=savingCover;
+  coverSave.disabled=savingCover||!selectedCategory;
+  coverInput.disabled=savingCover||!selectedCategory;
+  coverSelect.disabled=savingCover;
+  coverState.textContent=selectedCategory?
+    (selectedCategory.coverUrl?'Custom cover image is set.':'Automatic product collage is in use.'):'';
+}
+async function saveCover(remove=false){
+  const category=coverSelect.value;
+  const file=coverInput.files[0];
+  if(savingCover||!category||(!remove&&!file))return;
+  savingCover=true;updateCoverState();
+  try{
+    if(file&&!remove&&file.size>2*1024*1024)throw new Error('Choose a cover image up to 2 MB.');
+    const result=await call('category-cover','POST',{category,photo:remove?null:await imageData(file)});
+    const at=categories.findIndex(c=>c.name===category);
+    if(at>=0)categories[at]=result.category;
+    coverInput.value='';
+    say(remove?'Automatic collage restored.':'Cover image saved for '+category+'.');state.focus();
+  }catch(e){error(e,'Could not save the category cover.');}
+  finally{savingCover=false;updateCoverState();}
+}
+coverSelect.addEventListener('change',()=>{coverInput.value='';updateCoverState();});
+coverForm.addEventListener('submit',e=>{e.preventDefault();saveCover();});
+coverReset.addEventListener('click',()=>saveCover(true));
 login.addEventListener('submit',async e=>{
   e.preventDefault();if(submit.disabled)return;
   submit.disabled=true;
@@ -308,7 +357,7 @@ editor.addEventListener('submit',async e=>{
   e.preventDefault();if(save.disabled)return;
   save.disabled=true;
   const input=new FormData(editor), product={};
-  for(const key of ['name','category','badge','description'])product[key]=input.get(key);
+  for(const key of ['name','sku','category','badge','description'])product[key]=input.get(key);
   if(selected)product.active=editor.elements.namedItem('active').checked;
   const photo=file.files[0];
   try{

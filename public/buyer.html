@@ -34,7 +34,12 @@
 <label>Company<input name="company" autocomplete="organization" maxlength="120" required></label>
 <label>Contact name<input name="contact" autocomplete="name" maxlength="100" required></label>
 </div>
-<label for="repeat-product">Product</label><select name="productId" id="repeat-product" required><option value="">Select a product</option></select>
+<fieldset class="quote-chooser"><legend>Choose the product to quote</legend>
+<label>Category<select data-quote-category required disabled><option value="">Choose a category</option></select></label>
+<label data-quote-chooser hidden>Product<select name="productId" required disabled><option value="">Choose a category first</option></select></label>
+<div class="quote-product-gallery" data-quote-products hidden></div>
+<div class="quote-product-preview" data-quote-preview role="region" aria-label="Selected product" hidden></div>
+</fieldset>
 <div class="grid">
 <label>Quantity<input name="quantity" type="number" min="1" max="1000000" step="1" required></label>
 <div><label for="repeat-unit">Unit</label><select name="unit" id="repeat-unit" required><option value="">Select unit</option><option value="pieces">Pieces</option><option value="cartons">Cartons</option><option value="kilograms">Kilograms</option><option value="pallets">Pallets</option></select></div>

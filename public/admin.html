@@ -38,7 +38,8 @@
 <h2 id="editor-title" tabindex="-1">Add a product</h2>
 <form id="product-form" method="post" action="/api/admin/products">
 <label>Product name<input name="name" maxlength="100" required></label>
-<label>Category<input list="category-options" name="category" maxlength="40" placeholder="Choose or type a category" required></label>
+<label>SKU (optional)<input name="sku" maxlength="48" placeholder="e.g. IND-CP-BLK-501"></label>
+<label>Category<input list="category-options" name="category" maxlength="80" placeholder="Choose or type a category" required></label>
 <datalist id="category-options"></datalist>
 <label>Short label (optional)<input name="badge" maxlength="40" placeholder="e.g. Wholesale mats"></label>
 <label>Description<textarea name="description" maxlength="400" rows="4" required></textarea></label>
@@ -47,8 +48,20 @@
 <label id="visibility" class="visibility" hidden><input name="active" type="checkbox" checked> Show this product on the storefront</label>
 <div class="panel-actions"><button class="button" type="submit" id="save-product">Add product</button><button class="button secondary-button" type="button" id="cancel-edit" hidden>Cancel edit</button></div>
 </form>
+<hr>
+<h2>Category cover</h2>
+<p class="field-note">Upload a collage or a cover photo. Without a cover, the site shows a collage of products in the category.</p>
+<form id="category-cover-form" method="post" action="/api/admin/category-cover">
+<label>Category<select name="category" required><option value="">Choose a category</option></select></label>
+<p id="cover-state" class="field-note" role="status"></p>
+<label>Cover image<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+<div class="panel-actions">
+<button class="button" type="submit">Save cover image</button>
+<button class="button secondary-button" type="button" id="reset-cover" hidden>Use automatic collage</button>
+</div>
+</form>
 </section>
-<section class="admin-panel inventory"><h2>Products</h2><p>Choose a product to edit its details or hide it from the storefront.</p><ul id="admin-products"></ul></section>
+<section class="admin-panel inventory"><h2>Products</h2><p>Choose a product to edit its details or hide it from the storefront.</p><label>Find a product<input id="search-products" type="search" placeholder="Search by SKU, product or category"></label><p id="product-count" role="status" class="field-note"></p><ul id="admin-products"></ul></section>
 </div>
 </div>
 </main>

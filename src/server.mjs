@@ -1,3 +1,4 @@
+import { sampleArt } from './catalog-art.mjs';
 import { prepareShipping } from './shipping.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ const assets=new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
   ['/styles.css',['styles.css','text/css; charset=utf-8']],
   ['/contact.js',['contact.js','text/javascript; charset=utf-8']],
+  ['/catalog-ui.js',['catalog-ui.js','text/javascript; charset=utf-8']],
   ['/app.js',['app.js','text/javascript; charset=utf-8']],
   ['/checkout',['checkout.html','text/html; charset=utf-8']],
   ['/checkout.js',['checkout.js','text/javascript; charset=utf-8']],
@@ -124,6 +126,16 @@ export function app(db,{allowedOrigin, rateMax=12, contactEnv,deliverDemo}={}) {
       if(path.startsWith('/api/admin/'))return await handleAdmin(req,res,path,send);
       if((path==='/admin' || path==='/admin/') && !adminOrigin(req,allowedOrigin))
         return send(403,{error:'Admin requires a local or configured HTTPS origin.'});
+      if(req.method==='GET' || req.method==='HEAD'){
+        const sample=/^\/media\/sample-catalog\/([a-z0-9-]{1,55})\.svg$/.exec(path);
+        const cover=/^\/media\/category-covers\/([a-z0-9-]{36})\.webp$/.exec(path);
+        if(sample||cover){
+          const image=sample?sampleArt(sample[1]):products.cover(cover[1]);
+          if(!image)return send(404,{error:'Image not found.'});
+          res.writeHead(200,{...headers,'Content-Type':sample?'image/svg+xml':'image/webp','Content-Length':image.byteLength});
+          return res.end(req.method==='HEAD'?undefined:image);
+        }
+      }
       if((req.method==='GET' || req.method==='HEAD') && path.startsWith('/media/products/')){
         const match=/^\/media\/products\/([a-z0-9-]{36})\.webp$/.exec(path);
         const photo=match?products.photo(match[1]):null;
@@ -137,7 +149,7 @@ export function app(db,{allowedOrigin, rateMax=12, contactEnv,deliverDemo}={}) {
         return res.end(req.method==='HEAD'?undefined:body);
       }
       if(req.method==='GET' && path==='/api/contact')return send(200,{links:contactLinks});
-      if(req.method==='GET' && path==='/api/products')return send(200,{products:products.list()});
+      if(req.method==='GET' && path==='/api/products')return send(200,{products:products.list(),categories:products.categories()});
       if(req.method==='GET' && path==='/health'){
         db.prepare('SELECT 1').get();
         return send(200,{status:'ok'});

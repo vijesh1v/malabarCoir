@@ -1,3 +1,5 @@
+import { categories } from './catalog.mjs';
+import { sampleArt } from './catalog-art.mjs';
 import { shipmentJoin,shipmentState,shipmentDetail } from './shipping.mjs';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -83,15 +85,27 @@ async function picture(data) {
   }catch{throw invalid('The photo could not be read. Use a still JPEG, PNG or WebP image up to 20 megapixels.');}
 }
 
-const select = 'SELECT id,category,name,description,badge,illustration AS image,photo_id AS photoId,active FROM products';
+const select = 'SELECT id,sku,category,name,description,badge,illustration AS image,photo_id AS photoId,active FROM products';
 function publicRow({photoId,active,...p}) {
-  return {...p,photoUrl:photoId?'/media/products/'+photoId+'.webp':null};
+  return {...p,photoUrl:photoId?'/media/products/'+photoId+'.webp':null,
+    sampleUrl:sampleArt(p.id)?'/media/sample-catalog/'+p.id+'.svg':null};
+}
+const coverPath = id => '/media/category-covers/'+id+'.webp';
+function categoryList(db,activeOnly=false) {
+  const rows=db.prepare(`SELECT p.category AS name, count(*) AS count, c.photo_id AS photoId
+    FROM products p LEFT JOIN category_covers c ON c.category=p.category
+    ${activeOnly?'WHERE p.active=1':''} GROUP BY p.category ORDER BY p.category COLLATE NOCASE`).all();
+  const builtin=new Map(categories.map((c,i)=>[c.name,i]));
+  return rows.sort((a,b)=>(builtin.get(a.name)??Infinity)-(builtin.get(b.name)??Infinity))
+    .map(({photoId,...row})=>({...row,coverUrl:photoId?coverPath(photoId):null}));
 }
 export function catalogStore(db) {
   const list=db.prepare(select+' WHERE active=1 ORDER BY position,id');
   const active=db.prepare('SELECT 1 FROM products WHERE id=? AND active=1');
   const photo=db.prepare('SELECT photo FROM products WHERE photo_id=? AND active=1');
-  return { list:()=>list.all().map(publicRow), has:id=>!!active.get(id),
+  const cover=db.prepare('SELECT photo FROM category_covers c WHERE photo_id=? AND EXISTS (SELECT 1 FROM products WHERE active=1 AND category=c.category)');
+  return { list:()=>list.all().map(publicRow), categories:()=>categoryList(db,true), has:id=>!!active.get(id),
+    cover:id=>photoPattern.test(id)?cover.get(id)?.photo:undefined,
     photo:id=>photoPattern.test(id)?photo.get(id)?.photo:undefined };
 }
 
@@ -99,8 +113,12 @@ export function adminApi(db,{allowedOrigin,buyerWorkflow,shipping}={}) {
   const admins=db.prepare('SELECT username, salt, digest, revision FROM catalog_admin WHERE id=1');
   const browse=db.prepare(select+' ORDER BY position,id');
   const lookup=db.prepare(select+' WHERE id=?');
-  const add=db.prepare('INSERT INTO products (id,category,name,description,badge,photo_id,photo,position) VALUES (?,?,?,?,?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM products))');
-  const change=db.prepare('UPDATE products SET category=?, name=?, description=?, badge=?, active=?, photo_id=COALESCE(?,photo_id), photo=COALESCE(?,photo) WHERE id=?');
+  const add=db.prepare('INSERT INTO products (id,category,name,description,badge,sku,photo_id,photo,position) VALUES (?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM products))');
+  const change=db.prepare('UPDATE products SET category=?, name=?, description=?, badge=?, sku=?, active=?, photo_id=COALESCE(?,photo_id), photo=COALESCE(?,photo) WHERE id=?');
+  const categoryExists=db.prepare('SELECT 1 FROM products WHERE category=? LIMIT 1');
+  const updateCover=db.prepare('INSERT INTO category_covers (category,photo_id,photo) VALUES (?,?,?) ON CONFLICT(category) DO UPDATE SET photo_id=excluded.photo_id,photo=excluded.photo');
+  const removeCover=db.prepare('DELETE FROM category_covers WHERE category=?');
+  const skuOwner=db.prepare('SELECT id FROM products WHERE sku=? COLLATE NOCASE');
   const quotePageSize=25;
   const quoteFields='q.id,q.created_at,q.status,q.company,q.product_id,q.quantity,q.unit,q.verification_mode,COALESCE(q.product_name,p.name,q.product_id) AS product_name,'+paymentFields+','+shipmentState+',repeat.source_quote_id AS repeat_verified_from';
   const quoteJoin=' FROM quotes q LEFT JOIN products p ON p.id=q.product_id'+latestPaymentJoin+shipmentJoin+' LEFT JOIN demo_repeat_quotes repeat ON repeat.quote_id=q.id';
@@ -205,7 +223,27 @@ export function adminApi(db,{allowedOrigin,buyerWorkflow,shipping}={}) {
       const result=action==='approve'?buyerWorkflow?.approve(req,id,input.value):shipping?.save(req,id,input.value);
       return result?send(result.status,result.payload):send(404,{error:'Not found.'});
     }
-    if(path==='/api/admin/products' && method==='GET')return send(200,{products:browse.all().map(view)});
+    if(path==='/api/admin/products' && method==='GET')return send(200,{products:browse.all().map(view),categories:categoryList(db)});
+    if(path==='/api/admin/category-cover' && method==='POST'){
+      const input=await json(req,bodyLimit);
+      if(input.error)return send(input.error,{error:input.message});
+      const {category,photo}=input.value;
+      if(!safeText(category,80)||!categoryExists.get(category))return send(400,{error:'Choose an existing category.'});
+      let image;
+      if(photo!==null){
+        if(imageBusy>=2)return send(429,{error:'Image processing is busy. Try again shortly.'});
+        imageBusy++;
+        try{image=await picture(photo);}
+        catch(e){if(e.invalid)return send(400,{error:e.message});throw e;}
+        finally{imageBusy--;}
+      }
+      if(!sessions.has(current.key) || current.expires<=Date.now() || admins.get()?.revision!==current.revision)
+        return send(401,{error:'Sign in again before saving.'});
+      if(!categoryExists.get(category))return send(400,{error:'This category has no products.'});
+      if(image)updateCover.run(category,randomUUID(),image);
+      else removeCover.run(category);
+      return send(200,{category:categoryList(db).find(row=>row.name===category)});
+    }
     const existingId=path.startsWith('/api/admin/products/')?path.slice('/api/admin/products/'.length):'';
     if(method!=='POST' || (path!=='/api/admin/products' && !idPattern.test(existingId)))
       return send(404,{error:'Not found.'});
@@ -214,10 +252,13 @@ export function adminApi(db,{allowedOrigin,buyerWorkflow,shipping}={}) {
     const input=await json(req,bodyLimit);
     if(input.error)return send(input.error,{error:input.message});
     const p=input.value;
-    if(!safeText(p.name,100)||!safeText(p.category,40)||!safeText(p.description,400,true)||
+    if(!safeText(p.name,100)||!safeText(p.category,80)||!safeText(p.description,400,true)||
        (p.badge!==undefined && p.badge!=='' && !safeText(p.badge,40)) ||
        (p.active!==undefined && typeof p.active!=='boolean'))
       return send(400,{error:'Enter a valid name, category and description.'});
+    const sku=p.sku===undefined?existing?.sku??null:typeof p.sku==='string'?p.sku.trim().toUpperCase():false;
+    if(sku===false || (sku && !/^[A-Z0-9][A-Z0-9._-]{0,47}$/.test(sku)))
+      return send(400,{error:'Use up to 48 letters, numbers, hyphens, dots or underscores for the SKU.'});
     if(!existing && !p.photo)return send(400,{error:'Choose a product photo.'});
     let img=null, imgId=null;
     if(p.photo!==undefined && p.photo!==null){
@@ -232,7 +273,9 @@ export function adminApi(db,{allowedOrigin,buyerWorkflow,shipping}={}) {
     const category = p.category.trim();
     const stableCategory=db.prepare('SELECT category FROM products WHERE lower(category)=lower(?) LIMIT 1').get(category)?.category || category;
     const productId = existing?.id || randomUUID();
-    const fields=[stableCategory,p.name.trim(),p.description.trim(),p.badge?.trim()||stableCategory];
+    const owner=sku?skuOwner.get(sku):null;
+    if(owner && owner.id!==productId)return send(409,{error:'That SKU is already assigned to another product.'});
+    const fields=[stableCategory,p.name.trim(),p.description.trim(),p.badge?.trim()||stableCategory,sku||null];
     if(existing)change.run(...fields,p.active===undefined?existing.active:Number(p.active),imgId,img,productId);
     else add.run(productId,...fields,imgId,img);
     return send(existing?200:201,{product:view(lookup.get(productId))});

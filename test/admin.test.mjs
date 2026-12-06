@@ -82,7 +82,7 @@ test('validates images, saves an item, and updates the public catalog and quote 
   assert.equal(out.status,201);
   const item=(await out.json()).product;
   const listing=(await (await get('/api/products')).json()).products;
-  assert.equal(listing.length,4);
+  assert.equal(listing.length,60);
   assert(listing.some(x=>x.id===item.id&&x.category==='Grow Bags'));
   const picture=await get(item.photoUrl);
   assert.equal(picture.headers.get('content-type'),'image/webp');
@@ -128,7 +128,7 @@ test('keeps the new catalog and admin settings after a database reopen',async t=
     });
     const db=database(path);
     try{
-      assert.equal(db.prepare('SELECT COUNT(*) n FROM products').get().n,4);
+      assert.equal(db.prepare('SELECT COUNT(*) n FROM products').get().n,60);
       assert.equal(db.prepare('SELECT name FROM products WHERE id=?').get(id).name,product.name);
       assert.equal(db.prepare('SELECT revision FROM catalog_admin').get().revision,2);
     }finally{db.close();}
@@ -325,4 +325,53 @@ test('demo checkout is buyer-scoped, uses the approved amount, and records at mo
   assert((await readOrders(alice)).some(q=>q.id===newRef));
   assert(!(await readOrders(bob)).some(q=>q.id===newRef));
 
+});
+
+test('category and SKU catalog uses replaceable images and keeps hidden items out',async t=>{
+  const {db,get,post,login}=await setup(t);
+  await setAdmin(db,'admin',passphrase);
+  const admin=await login();
+  const path='/api/admin/category-cover';
+  const initial=await (await get('/api/products')).json();
+  assert.equal(initial.categories.length,10);
+  assert.equal(initial.categories.reduce((sum,c)=>sum+c.count,0),59);
+  const skus=initial.products.filter(p=>p.sku).map(p=>p.sku);
+  assert.equal(skus.length,56);
+  assert.equal(new Set(skus).size,56);
+  const peat=initial.products.find(p=>p.sku==='IND-CP-BLK-501');
+  const liner=initial.products.find(p=>p.sku==='IND-GD-BSK-12');
+  assert.equal(peat.photoUrl,null);
+  assert.notEqual(peat.sampleUrl,liner.sampleUrl);
+  for(const p of initial.products){
+    const illustration=await get(p.sampleUrl);
+    assert.equal(illustration.headers.get('content-type'),'image/svg+xml');
+    const svg=await illustration.text();
+    assert.ok(svg.startsWith('<svg'));
+    assert.ok(!svg.includes('undefined'));
+  }
+  const input={category:peat.category,photo};
+  assert.equal((await post(path,input)).status,401);
+  assert.equal((await post(path,input,{Cookie:admin.Cookie})).status,403);
+  assert.equal((await post(path,{...input,photo:'AAAA'},admin)).status,400);
+  assert.equal((await post(path,{...input,category:'Unknown Category'},admin)).status,400);
+  const result=await post(path,input,admin);
+  assert.equal(result.status,200);
+  const {category:cover}=await result.json();
+  assert.equal((await get(cover.coverUrl)).headers.get('content-type'),'image/webp');
+  assert.equal((await (await get('/api/products')).json()).categories.find(c=>c.name===peat.category).coverUrl,cover.coverUrl);
+  assert.equal((await post('/api/admin/products',{...product,sku:peat.sku.toLowerCase()},admin)).status,409);
+  const changes={name:peat.name,description:peat.description,badge:peat.badge,category:peat.category,sku:peat.sku,photo};
+  const edited=await post('/api/admin/products/'+peat.id,changes,admin);
+  assert.equal(edited.status,200);
+  const {product:updated}=await edited.json();
+  assert.equal(updated.id,peat.id);
+  assert.equal((await get(updated.photoUrl)).headers.get('content-type'),'image/webp');
+  db.prepare('UPDATE products SET active=0 WHERE category=?').run(peat.category);
+  const filtered=await (await get('/api/products')).json();
+  assert.ok(!filtered.categories.some(c=>c.name===peat.category));
+  assert.ok(!filtered.products.some(p=>p.id===peat.id));
+  assert.equal((await get(cover.coverUrl)).status,404);
+  assert.equal((await get(updated.photoUrl)).status,404);
+  assert.equal((await post(path,{category:peat.category,photo:null},admin)).status,200);
+  assert.equal((await (await get('/api/admin/products',admin)).json()).categories.find(c=>c.name===peat.category).coverUrl,null);
 });

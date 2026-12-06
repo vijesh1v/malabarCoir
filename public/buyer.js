@@ -1,10 +1,11 @@
+import { fetchCatalog,mountQuotePicker } from './catalog-ui.js';
 const $=id=>document.getElementById(id);
 const register=$('buyer-register'), list=$('buyer-quote-list');
 const state=$('buyer-status'), signout=$('buyer-signout');
 const prev=$('orders-prev'),next=$('orders-next'),ordersPage=$('orders-page');
 const repeatButton=$('start-repeat'), repeatForm=$('repeat-form'), repeatState=$('repeat-state');
 const repeatSubmit=repeatForm.querySelector('button[type=submit]');
-const picker=$('repeat-product');
+let quotePicker=null;
 let pageNumber=1,listVersion=0,profile=null,requestKey=null,sending=false,loadingProducts=false;
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 let token=new URLSearchParams(location.hash.slice(1)).get('invite');
@@ -93,23 +94,22 @@ repeatButton.addEventListener('click',async()=>{
   repeatButton.textContent=open?'Hide quote form':'New quote';
   if(!open||!profile)return;
   if(!requestKey){requestKey=crypto.randomUUID();fillProfile();}
-  if(picker.options.length>1){picker.focus();return;}
+  if(quotePicker){quotePicker.focus();return;}
   if(loadingProducts)return;
   loadingProducts=true;repeatSubmit.disabled=true;
   try{
-    const response=await fetch('/api/products');
-    if(!response.ok)throw new Error('Could not load products. Close and reopen this form to retry.');
-    const {products}=await response.json();
-    if(!products.length)throw new Error('There are no products available to quote.');
-    for(const product of products){const option=el('option',product.name);option.value=product.id;picker.append(option);}
+    const catalog=await fetchCatalog();
+    if(!catalog.products.length)throw new Error('There are no products available to quote.');
+    quotePicker=mountQuotePicker(repeatForm,catalog);
     repeatSubmit.disabled=false;repeatState.textContent='';
-    if(!repeatForm.hidden)picker.focus();
+    if(!repeatForm.hidden)quotePicker.focus();
   }catch(error){repeatState.textContent=error.message;}
   finally{loadingProducts=false;}
 });
 repeatForm.addEventListener('submit',async event=>{
   event.preventDefault();if(sending||repeatSubmit.disabled||!requestKey)return;
   const body=Object.fromEntries(new FormData(repeatForm));
+  if(!body.productId){repeatState.textContent='Choose a product before submitting.';quotePicker?.focus();return;}
   body.quantity=Number(body.quantity);body.consent=body.consent==='on';body.requestKey=requestKey;
   sending=true;repeatSubmit.disabled=true;
   repeatState.textContent='Submitting your quote…';

@@ -1,6 +1,6 @@
 # Malabar Coirs
 
-Local v0.8 of an English-language B2B coir storefront for U.S. wholesale buyers. The first sales workflow is **request for quote (RFQ)**, not online checkout. Catalog entries and illustrations are samples, not verified supplier listings. The prototype does not send email, collect payment, or quote freight.
+Local v0.9 of an English-language B2B coir storefront for U.S. wholesale buyers. The first sales workflow is **request for quote (RFQ)**, not online checkout. Catalog entries and illustrations are samples, not verified supplier listings. The prototype does not send email, collect payment, or quote freight.
 
 ## Run it
 
@@ -49,6 +49,15 @@ The **Buyer sign-in** link in the storefront footer opens a separate login page.
 
 After the account's first successful demo payment, **New quote** becomes available in My Orders. It reuses the verified email and phone from a prior paid quote. The buyer can select a product and enter a new quantity and destination without repeating OTP. The seller still reviews and approves each new quote, and payment and shipping are separate from the earlier order. First-time buyers continue using the storefront OTP flow.
 
+## Category catalog and visual quote selection (Phase 6)
+
+1. On the storefront, open **Products**. Choose a category tile, then browse individual products and their SKUs. **Request quote** opens the quote form with the category and product selected.
+2. On the storefront or in a verified buyer's **My Orders → New quote**, choose a category and then a product card or product option. Check the selected image, SKU and description before submitting.
+3. Use **Admin → Catalog → Products → Edit** to replace any product illustration with its own photo and confirm the supplied specs. Product IDs stay stable even if the SKU or title changes. Keep unconfirmed items hidden before going live.
+4. Use **Admin → Catalog → Category cover** to upload a category photo or collage, or restore the automatic collage of product images. Uploads accept JPEG, PNG or WebP, up to 2 MB.
+
+Starter illustrations are explicitly labeled and are not supplier photography. Specs and availability must be checked with the supplier. The three legacy items can be hidden individually if they are not needed. No live sales, payments, notifications or shipping are enabled by this phase.
+
 ## Website contact links
 
 The hero, Contact Us section, and footer show only the business links you configure. With no settings, visitors can still open the quote form. The links open the buyer's chat, social page, or email app. They do not send a message automatically.
@@ -72,7 +81,7 @@ Use the WhatsApp number with the country code and no spaces or dashes. Use direc
 3. Add a name, choose or enter a category, describe the product, and upload one JPEG, PNG or WebP photo (2 MB maximum). New products appear immediately on the storefront and can be selected for local test quotes. Existing items can be edited or hidden without removing old inquiries.
 4. Run **npm run admin:setup** again to reset the one local admin account and invalidate its existing sessions. Run it with the same DB_PATH, if you changed that setting.
 
-The three existing products seed automatically into the database. Existing quotes remain intact. Products, resized WebP photos and admin password hashes are saved in the ignored SQLite file, never committed to Git. Syncing the source does not sync catalog data. Back up the database before changes you need to preserve. Do not publish or share the database.
+The ten-category catalog seeds 56 new SKUs automatically. The three existing sample listings remain available, and existing edits and hidden items are preserved. Existing quotes remain intact. Products, resized WebP photos and admin password hashes are saved in the ignored SQLite file, never committed to Git. Syncing the source does not sync catalog data. Back up the database before changes you need to preserve. Do not publish or share the database.
 
 The admin uses a salted scrypt password hash, short-lived server-side sessions, an HttpOnly SameSite cookie, request-origin and CSRF checks, and login throttling. The local app binds to loopback by default. For a hosted deployment, use HTTPS and an explicit PUBLIC_ORIGIN, review access and backups, and use persistent storage; this version is not deployed. Live email and SMS delivery must be configured and checked before launch. Contact verification confirms control of those channels, not buyer identity or business legitimacy. Seller approval and buyer sign-in are local demos. Real approval notifications, payment, and shipping updates are not part of this release.
 

@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
-import { catalog } from './catalog.mjs';
+import { catalog,categories,legacyCategories } from './catalog.mjs';
 export function database(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), {recursive:true,mode:0o700});
   const db=new DatabaseSync(path);
@@ -25,6 +25,10 @@ export function database(path) {
       photo_id TEXT UNIQUE, photo BLOB, position INTEGER NOT NULL,
       active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
       CHECK((photo_id IS NULL) = (photo IS NULL))
+    ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS category_covers (
+      category TEXT PRIMARY KEY, photo_id TEXT NOT NULL UNIQUE, photo BLOB NOT NULL
     ) STRICT;
     CREATE TABLE IF NOT EXISTS demo_approvals (
       quote_id TEXT PRIMARY KEY REFERENCES quotes(id), total_cents INTEGER NOT NULL CHECK(total_cents>0),
@@ -64,11 +68,19 @@ export function database(path) {
     for (const name of ['phone','verified_at','verification_mode','product_name']) {
       if (!columns.has(name)) db.exec('ALTER TABLE quotes ADD COLUMN '+name+' TEXT');
     }
-    db.exec('CREATE INDEX IF NOT EXISTS quote_created_idx ON quotes(created_at DESC,id DESC); COMMIT');
+    const productColumns=new Set(db.prepare('PRAGMA table_info(products)').all().map(row=>row.name));
+    if(!productColumns.has('sku')){
+      db.exec('ALTER TABLE products ADD COLUMN sku TEXT');
+      const move=db.prepare('UPDATE products SET category=? WHERE id=? AND category=?');
+      for(const [id,old,key] of legacyCategories) move.run(categories.find(c=>c.key===key).name,id,old);
+    }
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS products_sku_idx ON products(sku COLLATE NOCASE);');
+    db.exec('CREATE INDEX IF NOT EXISTS quote_created_idx ON quotes(created_at DESC,id DESC);');
+    const seed=db.prepare("INSERT OR IGNORE INTO products (id,category,name,description,badge,illustration,position,sku) VALUES (?,?,?,?,?,?,?,?)");
+    for(const [i,p] of catalog.entries()) seed.run(p.id,p.category,p.name,p.description,p.badge,p.image,i,p.sku??null);
+    db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK'); db.close(); throw error;
   }
-  const seed=db.prepare("INSERT OR IGNORE INTO products (id,category,name,description,badge,illustration,position) VALUES (?,?,?,?,?,?,?)");
-  for(const [i,p] of catalog.entries())seed.run(p.id,p.category,p.name,p.description,p.badge,p.image,i);
   return db;
 }

@@ -36,7 +36,7 @@ test('storefront, assets, catalog and health are served',async t=>{
   assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   for(const asset of ['styles.css','app.js','contact.js','coir.svg'])assert.equal((await fetch(url+'/'+asset)).status,200);
   const list=await (await fetch(url+'/api/products')).json();
-  assert.equal(list.products.length,3);
+  assert.equal(list.products.length,59);
   assert.deepEqual(await (await fetch(url+'/health')).json(),{status:'ok'});
 });
 test('valid quote returns reference and is persisted',async t=>{
@@ -193,4 +193,34 @@ test('buyer portal data and signup are disabled outside local test mode',async t
   assert.equal((await call('/api/buyer/register',{})).status,503);
   assert.equal((await call('/api/buyer/checkout',{})).status,503);
   assert.equal((await fetch(url+'/checkout.js')).status,200);
+});
+
+test('catalog migration preserves existing product edits and never overwrites updated seeded SKUs',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'malabar-catalog-upgrade-'));
+  try{
+    const path=join(dir,'db.sqlite');
+    const old=new DatabaseSync(path);
+    old.exec(`CREATE TABLE products (
+      id TEXT PRIMARY KEY, category TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL,
+      badge TEXT NOT NULL, illustration TEXT, photo_id TEXT UNIQUE, photo BLOB, position INTEGER NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), CHECK((photo_id IS NULL) = (photo IS NULL))
+    ) STRICT;
+    INSERT INTO products VALUES ('door-mats','Entrance','Seller custom mat','My saved description','Saved','mat',NULL,NULL,0,0);
+    INSERT INTO products VALUES ('coir-fiber','Custom fibers','Seller custom fibers','My saved description','Saved','fiber',NULL,NULL,2,1);`);
+    old.close();
+    const upgraded=database(path);
+    const before=upgraded.prepare('SELECT name,category,active FROM products WHERE id=?');
+    assert.equal(before.get('door-mats').name,'Seller custom mat');
+    assert.equal(before.get('door-mats').active,0);
+    assert.equal(before.get('coir-fiber').category,'Custom fibers');
+    upgraded.prepare("UPDATE products SET name='Updated Washed Block',active=0 WHERE sku='IND-CP-BLK-501'").run();
+    upgraded.close();
+    const reopened=database(path);
+    try{
+      const updated=reopened.prepare("SELECT name,active FROM products WHERE sku='IND-CP-BLK-501'").get();
+      assert.equal(updated.name,'Updated Washed Block');
+      assert.equal(updated.active,0);
+      assert.equal(reopened.prepare('SELECT count(*) n FROM products').get().n,59);
+    }finally{reopened.close();}
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });

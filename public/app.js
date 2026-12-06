@@ -1,12 +1,14 @@
+import { node,fetchCatalog,categoryArt,productArt,mountQuotePicker } from './catalog-ui.js';
 const catalogEl=document.querySelector('#products');
 const catalogState=document.querySelector('#catalog-state');
 const form=document.querySelector('#quote-form');
 const submit=form.querySelector('button[type=submit]');
 const submitLabel=submit.textContent;
 const state=document.querySelector('#form-state');
-const picker=form.elements.namedItem('productId');
-const filters=document.querySelector('#filters');
-let products=[];
+const nav=document.querySelector('#catalog-nav');
+const heading=document.querySelector('#category-heading');
+const back=document.querySelector('#all-categories');
+let data=null,quotePicker=null,previousCategory=null;
 const contactFields=['email','phone'].map(name=>form.elements.namedItem(name));
 const codeFields=['emailCode','phoneCode'].map(name=>form.elements.namedItem(name));
 const requestCodes=document.querySelector('#request-codes');
@@ -17,7 +19,7 @@ let demo=false,challengeId=null,verified=false,revision=0,busy=false,saving=fals
 function sync(){
   requestCodes.disabled=!demo || busy || verified || saving;
   confirmCodes.disabled=busy || !challengeId || verified || saving;
-  submit.disabled=!verified || saving || !products.length;
+  submit.disabled=!verified || saving || !data?.products.length;
   if (saving) submit.setAttribute('aria-busy','true');
   else submit.removeAttribute('aria-busy');
   const label=saving?'Saving…':submitLabel;
@@ -72,7 +74,7 @@ confirmCodes.addEventListener('click',async ()=>{
     verified=true;codePanel.hidden=true;
     for(const input of codeFields)input.value='';
     verificationState.textContent='Both demo codes verified. You can now submit a test quote.';
-    picker.focus();
+    (form.querySelector('[name=productId]').value?form.elements.namedItem('quantity').focus():quotePicker?.focus());
   }catch(error){if(version===revision)verificationState.textContent=error.message;}
   finally{busy=false;sync();}
 });
@@ -82,56 +84,51 @@ fetch('/api/verification/status').then(async response=>{
   resetVerification(demo?'Local demo: the codes appear in the server terminal.':'Buyer verification is not configured. Quote submission is disabled.');
 }).catch(()=>resetVerification('Could not load buyer verification. Reload this page to try again.'));
 
-function el(tag,value,className){
-  const node=document.createElement(tag);
-  if(value) node.textContent=value;
-  if(className) node.className=className;
-  return node;
-}
-function render(filter) {
+function showCategories(focus=false){
+  nav.hidden=true;
   catalogEl.replaceChildren();
-  const shown=products.filter(p=>filter===null||filter===p.category);
-  catalogState.textContent=shown.length+' '+(shown.length===1?'product':'products');
-  for(const p of shown){
-    const card=el('article',null,'card');
-    const graphic=el('div',null,'product-art '+(p.image||''));
-    if(p.photoUrl){
-      const img=el('img');img.src=p.photoUrl;img.alt='';img.loading='lazy';img.decoding='async';
-      graphic.append(img);
-    }else{
-      graphic.setAttribute('aria-hidden','true');
-      graphic.append(el('i'));
-    }
-    const body=el('div',null,'card-body');
-    const link=el('a','Request quote','secondary');
+  catalogState.textContent=data.categories.length?data.categories.length+' categories · Select a category to browse products.':'No products are available right now.';
+  for(const category of data.categories){
+    const card=node('article',null,'card category-card');
+    const button=node('button',null,'category-button');
+    const body=node('span',null,'category-copy');
+    body.append(node('span',category.name,'category-title'),node('span',category.count+' items · View products','category-count'));
+    button.append(categoryArt(category,data.products),body);
+    button.addEventListener('click',()=>showCategory(category));
+    card.append(button);catalogEl.append(card);
+    if(focus&&previousCategory===category.name)button.focus();
+  }
+}
+function showCategory(category){
+  previousCategory=category.name;
+  nav.hidden=false;heading.textContent=category.name;
+  const products=data.products.filter(p=>p.category===category.name);
+  catalogState.textContent=products.length+' products · Ask for current availability and supplier specifications.';
+  catalogEl.replaceChildren();
+  for(const p of products){
+    const card=node('article',null,'card');
+    const body=node('div',null,'card-body');
+    if(p.sku)body.append(node('span',p.sku,'tag sku'));
+    else body.append(node('span',p.badge,'tag'));
+    const link=node('a','Request quote','secondary');
     link.href='#quote';link.setAttribute('aria-label','Request a quote for '+p.name);
-    link.addEventListener('click',()=>{picker.value=p.id;});
-    body.append(el('span',p.badge,'tag'),el('h3',p.name),el('p',p.description),link);
-    card.append(graphic,body);catalogEl.append(card);
+    link.addEventListener('click',()=>quotePicker.select(p.id));
+    body.append(node('h3',p.name),node('p',p.description),link);
+    card.append(productArt(p),body);catalogEl.append(card);
   }
+  heading.focus();
 }
-function renderFilters(){
-  for(const [i,category] of [null,...new Set(products.map(p=>p.category))].entries()){
-    const button=el('button',i===0?'All products':category);button.type='button';
-    button.setAttribute('aria-pressed',String(i===0));
-    button.addEventListener('click',()=>{
-      for(const b of filters.children)b.setAttribute('aria-pressed',String(b===button));
-      render(category);
-    });
-    filters.append(button);
-  }
-}
+back.addEventListener('click',()=>showCategories(true));
 try{
-  const r=await fetch('/api/products');
-  if(!r.ok)throw new Error();
-  ({products}=await r.json());
-  for(const p of products){const o=el('option',p.name);o.value=p.id;picker.append(o);}
-  renderFilters();render(null);
+  data=await fetchCatalog();
+  quotePicker=mountQuotePicker(form,data);
+  showCategories();
   sync();
 }catch{catalogState.textContent='Could not load the catalog. Reload the page to try again.';}
 form.addEventListener('submit',async event=>{
   event.preventDefault(); if(submit.disabled)return;
   const q=Object.fromEntries(new FormData(form));
+  if(!q.productId){state.textContent='Choose a product before submitting.';quotePicker?.focus();return;}
   delete q.emailCode; delete q.phoneCode;
   q.quantity=Number(q.quantity);q.consent=q.consent==='on';q.challengeId=challengeId;
   saving=true;
