@@ -1,3 +1,4 @@
+import { prepareShipping } from './shipping.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -64,7 +65,8 @@ export function app(db,{allowedOrigin, rateMax=12, contactEnv,deliverDemo}={}) {
   const demoRequest=req=>verification && loopbackPeer(req) && adminOrigin(req,undefined);
   const products=catalogStore(db);
   const buyerWorkflow=prepareBuyerWorkflow(db,{demoOrigin:demoRequest,readJson});
-  const handleAdmin=adminApi(db,{allowedOrigin,buyerWorkflow});
+  const shipping=prepareShipping(db,{demoOrigin:demoRequest});
+  const handleAdmin=adminApi(db,{allowedOrigin,buyerWorkflow,shipping});
   const productName=db.prepare('SELECT name FROM products WHERE id=?');
   const insert=db.prepare('INSERT INTO quotes (id,created_at,company,contact,email,product_id,quantity,unit,destination,message,phone,verified_at,verification_mode,product_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
   return createServer({requestTimeout:12000,headersTimeout:8000,maxHeaderSize:8192},async(req,res)=>{

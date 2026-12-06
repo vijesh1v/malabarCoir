@@ -7,13 +7,14 @@ let csrf='', selected=null, products=[];
 let quotePage=1, quoteListVersion=0, detailVersion=0;
 const quotes=$('admin-quotes'), quoteList=$('quote-list'), quoteDetail=$('quote-detail');
 const quoteStatus=$('quote-list-state'), previous=$('previous-quotes'), next=$('next-quotes');
-const catalogView=$('catalog-view'), quotesView=$('quotes-view');
+const catalogView=$('catalog-view'), quotesView=$('quotes-view'), shippingFilter=$('quote-shipping-filter');
 function clearQuoteDetail(){
   detailVersion++;
   quoteDetail.hidden=true;
   $('quote-detail-title').textContent='Quote details';
   $('quote-fields').replaceChildren();
   $('quote-approval').replaceChildren();
+  $('quote-shipping').replaceChildren();
 }
 function clearQuoteList(){
   quoteListVersion++;
@@ -39,18 +40,18 @@ const paymentLabel=q=>({
   paid:'Paid (demo)',pending:'Checkout started (demo)',failed:'Payment failed (demo)',cancelled:'Checkout cancelled (demo)'
 }[q.payment_status]??(q.status==='approved'?'Awaiting demo payment':'Not payable yet'));
 const verificationLabel=q=>q.verification_mode==='local-demo'?'Local demo only (no email or SMS sent)':'Not verified';
-async function readQuote(id){
+async function readQuote(id,shippingMessage){
   clearQuoteDetail();
   const version=detailVersion;
   quoteStatus.textContent='Loading quote details…';
   try{
-    const {quote:q,approval}=await call('quotes/'+encodeURIComponent(id));
+    const {quote:q,approval,canShip}=await call('quotes/'+encodeURIComponent(id));
     if(version!==detailVersion || quotes.hidden || workspace.hidden)return;
     quoteStatus.textContent='';
     $('quote-detail-title').textContent='Quote '+q.id;
     const fields=$('quote-fields');
     for(const [label,value] of [
-      ['Received',displayTime(q.created_at)],['Status',q.status],['Payment status',paymentLabel(q)],
+      ['Received',displayTime(q.created_at)],['Status',q.status],['Payment status',paymentLabel(q)],['Shipping status',shippingLabel(q)],
       ...(q.paid_at?[['Demo paid at',displayTime(q.paid_at)],['Demo payment reference',q.payment_reference]]:[]),
       ['Company',q.company],['Contact',q.contact],
       ['Email',q.email],['Phone',q.phone ?? 'Not collected'],['Verification',verificationLabel(q)],
@@ -58,6 +59,7 @@ async function readQuote(id){
       ['Product',q.product_name],['Quantity',q.quantity+' '+q.unit],['Destination',q.destination],['Notes',q.message || 'None']
     ])fields.append(element('dt',label),element('dd',value));
     if(approval)renderApproval(q,approval.price);
+    if(canShip)renderShipping(q,shippingMessage);
     quoteDetail.hidden=false;
     $('quote-detail-title').focus();
   }catch(e){if(version===detailVersion && !workspace.hidden)quoteStatus.textContent=e.message;}
@@ -131,34 +133,84 @@ function renderApproval(q,price,preview){
   panel.append(status);
   if(preview)panel.append(approvalPreview(preview));
 }
+const shippingLabel=q=>({ready:'Ready to ship (demo)',shipped:'Shipped (demo)'}[q.shipping_status]||'Awaiting payment');
+function renderShipping(q,message=''){
+  const panel=$('quote-shipping'), dispatched=q.shipping_status==='shipped';
+  panel.append(element('h4',dispatched?'Shipment and tracking':'Record shipment'));
+  panel.append(element('p','Confirm the buyer’s full delivery address before saving. This records a shipment only; it does not book a carrier or send a message.'));
+  const form=element('form'), status=element('p',message);
+  status.id='shipping-result';status.setAttribute('role','status');
+  const field=(label,name,fieldType,max,placeholder)=>{
+    const input=element(fieldType==='textarea'?'textarea':'input');
+    input.name=name;input.required=true;
+    if(fieldType==='textarea')input.rows=3;
+    else input.type=fieldType;
+    if(max)input.maxLength=max;
+    if(placeholder)input.placeholder=placeholder;
+    input.value=q[name]??'';
+    const wrapper=element('label',label);wrapper.append(input);form.append(wrapper);
+    return input;
+  };
+  field('Full delivery address','shipping_address','textarea',600,'Recipient, street, city, state, ZIP and country');
+  field('Carrier','carrier','text',90,'e.g. Sample Freight');
+  field('Tracking or freight reference','tracking_reference','text',120,'e.g. DEMO-12345');
+  const dispatch=field('Dispatch date','dispatch_date','date');
+  const current=new Date();
+  const localDay=value=>[value.getFullYear(),String(value.getMonth()+1).padStart(2,'0'),String(value.getDate()).padStart(2,'0')].join('-');
+  dispatch.max=localDay(current);
+  if(q.paid_at)dispatch.min=localDay(new Date(q.paid_at));
+  if(!dispatch.value)dispatch.value=dispatch.max;
+  const confirmed=element('label');confirmed.className='check';
+  const check=element('input');check.type='checkbox';check.required=true;
+  confirmed.append(check,element('span','I confirmed this delivery address with the buyer.'));
+  const button=element('button',dispatched?'Update tracking details':'Mark as shipped');
+  button.className='button';button.type='submit';
+  form.append(confirmed,button);
+  panel.append(form,status);
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();if(button.disabled)return;
+    button.disabled=true;
+    const version=detailVersion;
+    const input=Object.fromEntries(new FormData(form));input.address_confirmed=check.checked;
+    status.textContent='Saving shipment…';
+    try{
+      await call('quotes/'+encodeURIComponent(q.id)+'/ship','POST',input);
+      if(version!==detailVersion||workspace.hidden)return;
+      if(await browseQuotes(1))await readQuote(q.id,'Shipment saved. Tracking is visible in My Orders.');
+    }catch(error){if(version===detailVersion&&!workspace.hidden)status.textContent=error.message;}
+    finally{button.disabled=false;}
+  });
+}
 async function browseQuotes(page){
   clearQuoteList();
   const version=quoteListVersion;
   quoteStatus.textContent='Loading quotes…';
   try{
-    const result=await call('quotes?page='+page);
+    const result=await call('quotes?page='+page+'&shipping='+shippingFilter.value);
     if(version!==quoteListVersion || quotes.hidden || workspace.hidden)return;
     quotePage=result.page;
     previous.hidden=quotePage<2;
     next.hidden=!result.hasNext;
-    quoteStatus.textContent=result.quotes.length?'Page '+quotePage+' · '+result.quotes.length+' shown':quotePage===1?'No quotes yet.':'No quotes on this page.';
+    quoteStatus.textContent=result.quotes.length?'Page '+quotePage+' · '+result.quotes.length+' shown':quotePage===1?'No quotes match this view.':'No quotes on this page.';
     for(const q of result.quotes){
       const li=element('li'), info=element('div');
       info.append(element('strong',q.company+' · '+q.product_name),
         element('small',displayTime(q.created_at)+' · '+q.quantity+' '+q.unit+' · '+q.status),
-        element('small',paymentLabel(q)),element('small',q.id+' · '+verificationLabel(q)));
+        element('small',paymentLabel(q)),element('small',shippingLabel(q)),element('small',q.id+' · '+verificationLabel(q)));
       const open=element('button','View quote');
       open.type='button';open.className='button small secondary-button';
       open.setAttribute('aria-label','View quote '+q.id);
       open.addEventListener('click',()=>readQuote(q.id));
       li.append(info,open);quoteList.append(li);
     }
+    return true;
   }catch(e){if(version===quoteListVersion && !workspace.hidden)quoteStatus.textContent=e.message;}
 }
 catalogView.addEventListener('click',()=>showSection(false));
 quotesView.addEventListener('click',()=>{
   showSection(true);$('quotes-title').focus();browseQuotes(1);
 });
+shippingFilter.addEventListener('change',()=>browseQuotes(1));
 previous.addEventListener('click',()=>browseQuotes(Math.max(1,quotePage-1)));
 next.addEventListener('click',()=>browseQuotes(quotePage+1));
 
@@ -191,7 +243,7 @@ async function call(path,method='GET',body) {
   return data;
 }
 function signedOut(message,failed=false){
-  csrf='';products=[];entries.replaceChildren();setEditor();showSection(false);
+  csrf='';products=[];entries.replaceChildren();setEditor();shippingFilter.value='all';showSection(false);
   panel.hidden=false;workspace.hidden=true;logout.hidden=true;login.reset();
   say(message,failed);
 }

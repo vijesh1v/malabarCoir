@@ -37,13 +37,20 @@ async function loadQuotes(page=1){
     const badge=el('span',q.status==='approved'?(paymentLabels[q.payment_status]||'Approved · awaiting payment'):'Awaiting seller approval');
     badge.className='order-badge'+(q.payment_status==='paid'?' is-paid':'');
     title.append(el('h3',q.id),badge);
+    if(q.shipping_status==='shipped'){
+      const shippingBadge=el('span','Shipped (demo)');shippingBadge.className='order-badge is-shipped';
+      title.append(shippingBadge);
+    }
     item.append(title,el('p',q.product_name+' · '+q.quantity+' '+q.unit));
     const details=el('dl');
     for(const [k,v] of [
       ['Submitted',date(q.created_at)],['Company',q.company],['Contact',q.contact],['Delivery destination',q.destination],
       ['Request notes',q.message||'None'],
       ...(q.approved_at?[['Approved',date(q.approved_at)],['Approved total',q.currency+' '+(q.total_cents/100).toFixed(2)],['Price and delivery terms',q.terms]]:[]),
-      ...(q.paid_at?[['Demo payment recorded',date(q.paid_at)],['Demo payment reference',q.payment_reference]]:[])
+      ...(q.paid_at?[['Demo payment recorded',date(q.paid_at)],['Demo payment reference',q.payment_reference]]:[]),
+      ...(q.shipping_status==='ready'?[['Shipping','Preparing shipment (demo)']]:[]),
+      ...(q.shipping_status==='shipped'?[['Carrier',q.carrier],['Tracking or freight reference',q.tracking_reference],
+        ['Dispatch date',q.dispatch_date],['Delivery address',q.shipping_address]]:[])
     ])details.append(el('dt',k),el('dd',v));
     item.append(details);
     if(q.status==='approved'&&q.approved_at&&q.payment_status!=='paid'){

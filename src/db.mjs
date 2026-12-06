@@ -46,6 +46,11 @@ export function database(path) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS demo_checkouts_quote_idx ON demo_checkouts(quote_id);
     CREATE UNIQUE INDEX IF NOT EXISTS demo_one_open_or_paid_idx ON demo_checkouts(quote_id) WHERE status IN ('pending','paid');
+    CREATE TABLE IF NOT EXISTS demo_shipments (
+      quote_id TEXT PRIMARY KEY REFERENCES quotes(id), payment_id TEXT NOT NULL UNIQUE REFERENCES demo_checkouts(id),
+      carrier TEXT NOT NULL, tracking_reference TEXT NOT NULL, shipping_address TEXT NOT NULL,
+      dispatch_date TEXT NOT NULL, updated_at TEXT NOT NULL
+    ) STRICT;
   `);
   // Existing local databases keep their quotes; old records are not marked verified.
   db.exec('BEGIN IMMEDIATE');

@@ -1,3 +1,4 @@
+import { shipmentJoin,shipmentState,shipmentDetail } from './shipping.mjs';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
@@ -94,17 +95,19 @@ export function catalogStore(db) {
     photo:id=>photoPattern.test(id)?photo.get(id)?.photo:undefined };
 }
 
-export function adminApi(db,{allowedOrigin,buyerWorkflow}={}) {
+export function adminApi(db,{allowedOrigin,buyerWorkflow,shipping}={}) {
   const admins=db.prepare('SELECT username, salt, digest, revision FROM catalog_admin WHERE id=1');
   const browse=db.prepare(select+' ORDER BY position,id');
   const lookup=db.prepare(select+' WHERE id=?');
   const add=db.prepare('INSERT INTO products (id,category,name,description,badge,photo_id,photo,position) VALUES (?,?,?,?,?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM products))');
   const change=db.prepare('UPDATE products SET category=?, name=?, description=?, badge=?, active=?, photo_id=COALESCE(?,photo_id), photo=COALESCE(?,photo) WHERE id=?');
   const quotePageSize=25;
-  const quoteFields='q.id,q.created_at,q.status,q.company,q.product_id,q.quantity,q.unit,q.verification_mode,COALESCE(q.product_name,p.name,q.product_id) AS product_name,'+paymentFields;
-  const quoteJoin=' FROM quotes q LEFT JOIN products p ON p.id=q.product_id'+latestPaymentJoin;
-  const quoteList=db.prepare('SELECT '+quoteFields+quoteJoin+' ORDER BY q.created_at DESC,q.id DESC LIMIT ? OFFSET ?');
-  const quoteDetail=db.prepare('SELECT '+quoteFields+',q.contact,q.email,q.phone,q.verified_at,q.destination,q.message'+quoteJoin+' WHERE q.id=?');
+  const quoteFields='q.id,q.created_at,q.status,q.company,q.product_id,q.quantity,q.unit,q.verification_mode,COALESCE(q.product_name,p.name,q.product_id) AS product_name,'+paymentFields+','+shipmentState;
+  const quoteJoin=' FROM quotes q LEFT JOIN products p ON p.id=q.product_id'+latestPaymentJoin+shipmentJoin;
+  const quoteList=Object.fromEntries(Object.entries({
+    all:'',ready:" WHERE pay.status='paid' AND ship.quote_id IS NULL",shipped:' WHERE ship.quote_id IS NOT NULL'
+  }).map(([key,clause])=>[key,db.prepare('SELECT '+quoteFields+quoteJoin+clause+' ORDER BY q.created_at DESC,q.id DESC LIMIT ? OFFSET ?')]));
+  const quoteDetail=db.prepare('SELECT '+quoteFields+',q.contact,q.email,q.phone,q.verified_at,q.destination,q.message,'+shipmentDetail+quoteJoin+' WHERE q.id=?');
   const sessions=new Map(), attempts=new Map();
   let busy=0, imageBusy=0;
   const fakeSalt=token(), fakeDigest=token()+token();
@@ -181,23 +184,26 @@ export function adminApi(db,{allowedOrigin,buyerWorkflow}={}) {
       if(req.headers['sec-fetch-site']==='cross-site' || (req.headers.origin && req.headers.origin!==expected))
         return send(403,{error:'Request origin not allowed.'});
       if(path==='/api/admin/quotes'){
-        const page=new URL(req.url,expected).searchParams.get('page') ?? '1';
+        const params=new URL(req.url,expected).searchParams;
+        const page=params.get('page')??'1', filter=params.get('shipping')??'all';
+        if(!Object.hasOwn(quoteList,filter))return send(400,{error:'Invalid shipping filter.'});
         if(!/^[1-9]\d{0,4}$/.test(page))return send(400,{error:'Invalid quote page.'});
-        const rows=quoteList.all(quotePageSize+1,(Number(page)-1)*quotePageSize);
+        const rows=quoteList[filter].all(quotePageSize+1,(Number(page)-1)*quotePageSize);
         return send(200,{quotes:rows.slice(0,quotePageSize),page:Number(page),hasNext:rows.length>quotePageSize});
       }
       const id=path.slice('/api/admin/quotes/'.length);
       const quote=id.startsWith('MC-') && photoPattern.test(id.slice(3))?quoteDetail.get(id):null;
-      return quote?send(200,{quote,approval:buyerWorkflow?.approvalInfo(req,quote)??null}):send(404,{error:'Quote not found.'});
+      return quote?send(200,{quote,approval:buyerWorkflow?.approvalInfo(req,quote)??null,canShip:Boolean(shipping?.available(req)&&quote.payment_status==='paid')}):send(404,{error:'Quote not found.'});
     }
-    const approvalPath=/^\/api\/admin\/quotes\/(MC-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path);
-    if(method==='POST' && approvalPath && buyerWorkflow){
+    const quoteAction=/^\/api\/admin\/quotes\/(MC-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(approve|ship)$/.exec(path);
+    if(method==='POST' && quoteAction){
       const input=await json(req,4096);
       if(input.error)return send(input.error,{error:input.message});
       if(!sessions.has(current.key) || current.expires<=Date.now() || admins.get()?.revision!==current.revision)
-        return send(401,{error:'Sign in again before approving a quote.'});
-      const result=buyerWorkflow.approve(req,approvalPath[1],input.value);
-      return send(result.status,result.payload);
+        return send(401,{error:'Sign in again before saving quote changes.'});
+      const [,id,action]=quoteAction;
+      const result=action==='approve'?buyerWorkflow?.approve(req,id,input.value):shipping?.save(req,id,input.value);
+      return result?send(result.status,result.payload):send(404,{error:'Not found.'});
     }
     if(path==='/api/admin/products' && method==='GET')return send(200,{products:browse.all().map(view)});
     const existingId=path.startsWith('/api/admin/products/')?path.slice('/api/admin/products/'.length):'';

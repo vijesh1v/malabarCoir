@@ -236,6 +236,17 @@ test('demo checkout is buyer-scoped, uses the approved amount, and records at mo
   assert(!(await readOrders(bob)).some(q=>q.id===alice.reference));
   assert.equal((await get('/api/buyer/quotes?page=-1',alice.buyer)).status,400);
 
+  const quoteRoute='/api/admin/quotes/'+alice.reference;
+  const ship=quoteRoute+'/ship';
+  const shipment={carrier:'Sample Freight',tracking_reference:'DEMO-123',shipping_address:'Sample Importer\n1 Example Lane\nNewark, NJ 07102, US',
+    dispatch_date:new Date().toISOString().slice(0,10),address_confirmed:true};
+  const filter=async value=>(await (await get('/api/admin/quotes?shipping='+value,admin)).json()).quotes;
+  assert.equal((await post(ship,shipment)).status,401);
+  assert.equal((await post(ship,shipment,alice.buyer)).status,401);
+  assert.equal((await post(ship,shipment,admin)).status,409);
+  assert(!(await filter('ready')).some(q=>q.id===alice.reference));
+  assert.equal((await get('/api/admin/quotes?shipping=unknown',admin)).status,400);
+
   const concurrent=await Promise.all([newAttempt(alice),newAttempt(alice)]);
   assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,201]);
   const [initial,duplicate]=await Promise.all(concurrent.map(r=>r.json()));
@@ -251,6 +262,7 @@ test('demo checkout is buyer-scoped, uses the approved amount, and records at mo
   const simulate=(url,outcome)=>post(url+'/simulate',{outcome,total_cents:1,currency:'INR'},alice.buyer);
   assert.equal((await simulate(session,'failed')).status,200);
   assert.equal((await simulate(session,'paid')).status,409);
+  assert.equal((await post(ship,shipment,admin)).status,409);
   assert.equal((await readOrders(alice)).find(q=>q.id===alice.reference).payment_status,'failed');
   const retry=await newAttempt(alice);assert.equal(retry.status,201);
   const second=attempt(await retry.json());assert.notEqual(second,session);
@@ -267,4 +279,24 @@ test('demo checkout is buyer-scoped, uses the approved amount, and records at mo
   const buyer=(await readOrders(alice)).find(q=>q.id===alice.reference);
   assert.equal(seller.payment_status,'paid');assert.equal(buyer.payment_status,'paid');
   assert.equal(seller.payment_reference,buyer.payment_reference);assert.ok(buyer.paid_at);
+  assert.equal(seller.shipping_status,'ready');
+  assert((await filter('ready')).some(q=>q.id===alice.reference));
+  assert.equal((await post(ship,shipment,{Cookie:admin.Cookie})).status,403);
+  assert.equal((await post(ship,shipment,{...admin,Origin:'https://outside.example'})).status,403);
+  assert.equal((await post(ship,{...shipment,address_confirmed:false},admin)).status,400);
+  assert.equal((await post(ship,{...shipment,dispatch_date:'2026-02-30'},admin)).status,400);
+  assert.equal((await post(ship,{...shipment,dispatch_date:'9999-01-01'},admin)).status,400);
+  assert.equal((await post(ship,shipment,admin)).status,201);
+  assert(!(await filter('ready')).some(q=>q.id===alice.reference));
+  const shipped=(await filter('shipped')).find(q=>q.id===alice.reference);
+  assert.equal(shipped.shipping_status,'shipped');
+  assert.equal(shipped.shipping_address,undefined);
+  const own=(await readOrders(alice)).find(q=>q.id===alice.reference);
+  for(const k of ['carrier','tracking_reference','shipping_address','dispatch_date'])assert.equal(own[k],shipment[k]);
+  assert(!(await readOrders(bob)).some(q=>q.tracking_reference===shipment.tracking_reference));
+  const updated={...shipment,tracking_reference:'DEMO-456'};
+  assert.equal((await post(ship,updated,admin)).status,200);
+  assert.equal((await readOrders(alice)).find(q=>q.id===alice.reference).tracking_reference,updated.tracking_reference);
+  assert.equal(db.prepare('SELECT count(*) n FROM demo_shipments WHERE quote_id=?').get(alice.reference).n,1);
+
 });

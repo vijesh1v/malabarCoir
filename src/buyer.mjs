@@ -1,3 +1,4 @@
+import { shipmentJoin,shipmentState,shipmentDetail } from './shipping.mjs';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { prepareCheckout,latestPaymentJoin,paymentFields } from './checkout.mjs';
@@ -32,8 +33,8 @@ export function prepareBuyerWorkflow(db,{demoOrigin,readJson}){
   const removeInvites=db.prepare('DELETE FROM demo_invites WHERE email=?');
   const checkout=prepareCheckout(db);
   const mine=db.prepare(`SELECT q.id,q.status,q.created_at,q.company,q.contact,q.message,q.quantity,q.unit,q.destination,
-    COALESCE(q.product_name,p.name,q.product_id) AS product_name,a.total_cents,a.currency,a.terms,a.approved_at,`+paymentFields+`
-    FROM quotes q LEFT JOIN demo_approvals a ON q.id=a.quote_id LEFT JOIN products p ON p.id=q.product_id `+latestPaymentJoin+`
+    COALESCE(q.product_name,p.name,q.product_id) AS product_name,a.total_cents,a.currency,a.terms,a.approved_at,`+paymentFields+','+shipmentState+','+shipmentDetail+`
+    FROM quotes q LEFT JOIN demo_approvals a ON q.id=a.quote_id LEFT JOIN products p ON p.id=q.product_id `+latestPaymentJoin+shipmentJoin+`
     WHERE q.email=? AND q.verification_mode='local-demo' ORDER BY q.created_at DESC,q.id DESC LIMIT ? OFFSET ?`);
   const sessions=new Map(), limits=new Map(), dummySalt=random();
   let busy=0;
