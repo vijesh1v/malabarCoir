@@ -186,6 +186,9 @@ test('legacy SQLite quote history survives and is not marked verified',()=>{
 test('buyer portal data and signup are disabled outside local test mode',async t=>{
   const {url,call}=await setup(t,{deliverDemo:undefined});
   assert.equal((await fetch(url+'/buyer')).status,200);
+  const login=await fetch(url+'/buyer/login');
+  assert.match(await login.text(),/<title>Buyer sign-in/);
+  assert.equal((await call('/api/buyer/quotes',{})).status,503);
   assert.equal((await fetch(url+'/api/buyer/quotes')).status,503);
   assert.equal((await call('/api/buyer/register',{})).status,503);
   assert.equal((await call('/api/buyer/checkout',{})).status,503);

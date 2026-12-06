@@ -1,6 +1,6 @@
 # Malabar Coirs
 
-Local v0.7 of an English-language B2B coir storefront for U.S. wholesale buyers. The first sales workflow is **request for quote (RFQ)**, not online checkout. Catalog entries and illustrations are samples, not verified supplier listings. The prototype does not send email, collect payment, or quote freight.
+Local v0.8 of an English-language B2B coir storefront for U.S. wholesale buyers. The first sales workflow is **request for quote (RFQ)**, not online checkout. Catalog entries and illustrations are samples, not verified supplier listings. The prototype does not send email, collect payment, or quote freight.
 
 ## Run it
 
@@ -28,7 +28,7 @@ This workflow is available only with `npm run start:demo`. Demo accounts and app
 
 ## My Orders and demo checkout (Phase 3)
 
-1. Use an existing buyer account or approve a verified demo quote and follow its invitation. Returning buyers can sign in at http://127.0.0.1:3000/buyer.
+1. Use an existing buyer account or approve a verified demo quote and follow its invitation. Returning buyers can sign in at http://127.0.0.1:3000/buyer/login.
 2. **My Orders** lists quotes belonging to that buyer, including requests awaiting approval. Open **Pay now (demo)** on an approved quote. The checkout simulator reads the approved amount and currency from the server, not the browser.
 3. Choose **Simulate failed payment**, **Cancel demo checkout**, or **Simulate successful payment**. Failed or cancelled checkouts can be retried from My Orders. A paid quote cannot be paid again.
 4. Return to **My Orders** to see the reference and demo status. Refresh **Admin → Quotes** and open the same quote to see the matching demo status and reference.
@@ -42,6 +42,12 @@ No card details, real charges, provider credentials, or payment webhooks are inv
 3. Switch the seller’s filter to **Shipped** to review the shipment or correct tracking. The signed-in buyer can refresh **My Orders** to see the dispatch date, carrier, reference, and delivery address.
 
 This records fulfillment for the order. It does not book a carrier, buy a label, fetch live tracking events, or send a notification. Each order has one shipment record in this phase. Demo shipment records are not production data.
+
+## Buyer workspace and repeat quotes (Phase 5)
+
+The **Buyer sign-in** link in the storefront footer opens a separate login page. Use your existing buyer email and password. **My Orders** separates each order into Request, Seller approval, Payment and Shipping cards. Each stage says whether action is still needed.
+
+After the account's first successful demo payment, **New quote** becomes available in My Orders. It reuses the verified email and phone from a prior paid quote. The buyer can select a product and enter a new quantity and destination without repeating OTP. The seller still reviews and approves each new quote, and payment and shipping are separate from the earlier order. First-time buyers continue using the storefront OTP flow.
 
 ## Website contact links
 

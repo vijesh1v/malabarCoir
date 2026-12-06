@@ -39,7 +39,7 @@ function displayTime(raw){
 const paymentLabel=q=>({
   paid:'Paid (demo)',pending:'Checkout started (demo)',failed:'Payment failed (demo)',cancelled:'Checkout cancelled (demo)'
 }[q.payment_status]??(q.status==='approved'?'Awaiting demo payment':'Not payable yet'));
-const verificationLabel=q=>q.verification_mode==='local-demo'?'Local demo only (no email or SMS sent)':'Not verified';
+const verificationLabel=q=>q.repeat_verified_from?'Returning buyer · verified demo account':q.verification_mode==='local-demo'?'Local demo only (no email or SMS sent)':'Not verified';
 async function readQuote(id,shippingMessage){
   clearQuoteDetail();
   const version=detailVersion;
@@ -55,7 +55,7 @@ async function readQuote(id,shippingMessage){
       ...(q.paid_at?[['Demo paid at',displayTime(q.paid_at)],['Demo payment reference',q.payment_reference]]:[]),
       ['Company',q.company],['Contact',q.contact],
       ['Email',q.email],['Phone',q.phone ?? 'Not collected'],['Verification',verificationLabel(q)],
-      ...(q.verified_at ? [['Demo check completed',displayTime(q.verified_at)]] : []),
+      ...(q.verified_at ? [[q.repeat_verified_from?'Original demo verification':'Demo check completed',displayTime(q.verified_at)]] : []),
       ['Product',q.product_name],['Quantity',q.quantity+' '+q.unit],['Destination',q.destination],['Notes',q.message || 'None']
     ])fields.append(element('dt',label),element('dd',value));
     if(approval)renderApproval(q,approval.price);

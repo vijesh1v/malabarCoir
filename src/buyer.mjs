@@ -21,7 +21,7 @@ function cents(value){
   return integer>0?integer:null;
 }
 
-export function prepareBuyerWorkflow(db,{demoOrigin,readJson}){
+export function prepareBuyerWorkflow(db,{demoOrigin,readJson,returningQuotes}){
   const lookup=db.prepare('SELECT id,status,email,phone,verification_mode FROM quotes WHERE id=?');
   const account=db.prepare('SELECT email,salt,digest FROM demo_buyers WHERE email=?');
   const addAccount=db.prepare('INSERT INTO demo_buyers(email,salt,digest) VALUES (?,?,?)');
@@ -90,7 +90,7 @@ export function prepareBuyerWorkflow(db,{demoOrigin,readJson}){
     const amount=currency+' '+(total/100).toFixed(2);
     const hasAccount=!!account.get(quote.email);
     const token=hasAccount?null:random();
-    const buyerPath=token?'/buyer#invite='+token:'/buyer';
+    const buyerPath=token?'/buyer#invite='+token:'/buyer/login';
     db.exec('BEGIN IMMEDIATE');
     try{
       if(!resend){
@@ -114,7 +114,7 @@ export function prepareBuyerWorkflow(db,{demoOrigin,readJson}){
     if(req.headers['sec-fetch-site']==='cross-site'||(received && received!==origin)||
        (req.method==='POST' && received!==origin))return send(403,{error:'Request origin not allowed.'});
     const current=session(req);
-    if(req.method==='GET' && path==='/api/buyer/session')return send(200,{authenticated:!!current});
+    if(req.method==='GET' && path==='/api/buyer/session')return send(200,{authenticated:!!current,...(current?{repeatQuote:returningQuotes.profile(current.email)}:{})});
     if(req.method==='GET' && path==='/api/buyer/quotes'){
       if(!current)return send(401,{error:'Sign in first.'});
       const raw=new URL(req.url,origin).searchParams.get('page')??'1';
@@ -122,7 +122,8 @@ export function prepareBuyerWorkflow(db,{demoOrigin,readJson}){
       const page=Number(raw), rows=mine.all(current.email,26,(page-1)*25);
       return send(200,{quotes:rows.slice(0,25),page,hasNext:rows.length>25});
     }
-    if(path==='/api/buyer/checkout'||path.startsWith('/api/buyer/checkout/')){
+    const newQuote=path==='/api/buyer/quotes'&&req.method==='POST';
+    if(newQuote||path==='/api/buyer/checkout'||path.startsWith('/api/buyer/checkout/')){
       if(!current)return send(401,{error:'Sign in first.'});
       let body={};
       if(req.method==='POST'){
@@ -130,11 +131,11 @@ export function prepareBuyerWorkflow(db,{demoOrigin,readJson}){
         if(Number(req.headers['content-length'])>8192){req.resume();return send(413,{error:'Request is too large.'});}
         const input=await readJson(req);
         if(input.oversize)return send(413,{error:'Request is too large.'});
-        if(!input.body||typeof input.body!=='object'||Array.isArray(input.body))return send(400,{error:'Enter valid checkout details.'});
+        if(!input.body||typeof input.body!=='object'||Array.isArray(input.body))return send(400,{error:newQuote?'Enter valid quote details.':'Enter valid checkout details.'});
         if(session(req)!==current)return send(401,{error:'Sign in again.'});
         body=input.body;
       }
-      const response=checkout.action(req.method,path,body,current.email);
+      const response=newQuote?returningQuotes.submit(current.email,body):checkout.action(req.method,path,body,current.email);
       return send(response.status,response.payload);
     }
     if(req.method==='POST' && path==='/api/buyer/logout'){

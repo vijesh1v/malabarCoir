@@ -102,8 +102,8 @@ export function adminApi(db,{allowedOrigin,buyerWorkflow,shipping}={}) {
   const add=db.prepare('INSERT INTO products (id,category,name,description,badge,photo_id,photo,position) VALUES (?,?,?,?,?,?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM products))');
   const change=db.prepare('UPDATE products SET category=?, name=?, description=?, badge=?, active=?, photo_id=COALESCE(?,photo_id), photo=COALESCE(?,photo) WHERE id=?');
   const quotePageSize=25;
-  const quoteFields='q.id,q.created_at,q.status,q.company,q.product_id,q.quantity,q.unit,q.verification_mode,COALESCE(q.product_name,p.name,q.product_id) AS product_name,'+paymentFields+','+shipmentState;
-  const quoteJoin=' FROM quotes q LEFT JOIN products p ON p.id=q.product_id'+latestPaymentJoin+shipmentJoin;
+  const quoteFields='q.id,q.created_at,q.status,q.company,q.product_id,q.quantity,q.unit,q.verification_mode,COALESCE(q.product_name,p.name,q.product_id) AS product_name,'+paymentFields+','+shipmentState+',repeat.source_quote_id AS repeat_verified_from';
+  const quoteJoin=' FROM quotes q LEFT JOIN products p ON p.id=q.product_id'+latestPaymentJoin+shipmentJoin+' LEFT JOIN demo_repeat_quotes repeat ON repeat.quote_id=q.id';
   const quoteList=Object.fromEntries(Object.entries({
     all:'',ready:" WHERE pay.status='paid' AND ship.quote_id IS NULL",shipped:' WHERE ship.quote_id IS NOT NULL'
   }).map(([key,clause])=>[key,db.prepare('SELECT '+quoteFields+quoteJoin+clause+' ORDER BY q.created_at DESC,q.id DESC LIMIT ? OFFSET ?')]));

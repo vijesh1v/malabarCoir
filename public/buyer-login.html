@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>Buyer sign-in | Malabar Coirs</title>
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/admin.css">
+<script type="module" src="/buyer-login.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="header"><div class="wrap header-inner">
+<a class="brand" href="/"><span class="mark" aria-hidden="true">M</span>Malabar Coirs</a><a class="secondary" href="/#quote">Request a first quote</a>
+</div></header>
+<main class="admin-main" id="main">
+<div class="admin-hero"><p class="eyebrow">Local buyer demo</p><h1>Buyer sign-in</h1><p>See your orders, review tracking, or request another quote.</p></div>
+<p class="admin-status" id="login-state" role="status">Checking buyer access…</p>
+<section class="admin-panel login-panel" id="buyer-login-panel" hidden>
+<h2>Welcome back</h2><p>Use the email on your quote and the password you set from your original invitation.</p>
+<form id="buyer-login" method="post" action="/api/buyer/login">
+<label>Quote email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+<button class="button" type="submit">Sign in</button>
+</form>
+</section>
+<noscript><p>Enable JavaScript to use buyer sign-in.</p></noscript>
+</main>
+<footer class="footer"><div class="wrap footer-bottom"><span>Malabar Coirs · Local test build</span><a href="/">Storefront</a></div></footer>
+</body>
+</html>

@@ -14,6 +14,8 @@ const assets=new Map([
   ['/checkout',['checkout.html','text/html; charset=utf-8']],
   ['/checkout.js',['checkout.js','text/javascript; charset=utf-8']],
   ['/buyer',['buyer.html','text/html; charset=utf-8']],
+  ['/buyer/login',['buyer-login.html','text/html; charset=utf-8']],
+  ['/buyer-login.js',['buyer-login.js','text/javascript; charset=utf-8']],
   ['/buyer.js',['buyer.js','text/javascript; charset=utf-8']],
   ['/admin',['admin.html','text/html; charset=utf-8']],
   ['/admin/',['admin.html','text/html; charset=utf-8']],
@@ -64,11 +66,56 @@ export function app(db,{allowedOrigin, rateMax=12, contactEnv,deliverDemo}={}) {
   const quoteRoutes=new Set(['/api/quotes','/api/verification/start','/api/verification/confirm']);
   const demoRequest=req=>verification && loopbackPeer(req) && adminOrigin(req,undefined);
   const products=catalogStore(db);
-  const buyerWorkflow=prepareBuyerWorkflow(db,{demoOrigin:demoRequest,readJson});
-  const shipping=prepareShipping(db,{demoOrigin:demoRequest});
-  const handleAdmin=adminApi(db,{allowedOrigin,buyerWorkflow,shipping});
   const productName=db.prepare('SELECT name FROM products WHERE id=?');
   const insert=db.prepare('INSERT INTO quotes (id,created_at,company,contact,email,product_id,quantity,unit,destination,message,phone,verified_at,verification_mode,product_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  function saveQuote(q,verifiedAt){
+    const id='MC-'+randomUUID();
+    insert.run(id,new Date().toISOString(),q.company,q.contact,q.email,q.productId,q.quantity,q.unit,q.destination,q.message,
+      q.phone,verifiedAt,'local-demo',productName.get(q.productId).name);
+    return id;
+  }
+  const repeatProfile=db.prepare(`SELECT q.id,q.company,q.contact,q.phone,q.verified_at,COALESCE(r.source_quote_id,q.id) AS source
+    FROM quotes q JOIN demo_checkouts p ON p.quote_id=q.id AND p.status='paid'
+    LEFT JOIN demo_repeat_quotes r ON r.quote_id=q.id
+    WHERE q.email=? AND q.status='approved' AND q.verification_mode='local-demo' AND q.verified_at IS NOT NULL AND q.phone IS NOT NULL
+      AND q.phone<>'' ORDER BY p.finished_at DESC,q.id DESC LIMIT 1`);
+  const repeatSaved=db.prepare(`SELECT q.id,q.company,q.contact,q.product_id AS productId,q.quantity,q.unit,q.destination,q.message
+    FROM demo_repeat_quotes r JOIN quotes q ON q.id=r.quote_id WHERE r.email=? AND r.request_key=?`);
+  const repeatInsert=db.prepare('INSERT INTO demo_repeat_quotes(quote_id,source_quote_id,email,request_key) VALUES (?,?,?,?)');
+  const repeatCount=db.prepare('SELECT count(*) AS n FROM demo_repeat_quotes r JOIN quotes q ON q.id=r.quote_id WHERE r.email=? AND q.created_at>?');
+  function repeatSubmit(email,body){
+    const fail=(status,error)=>({status,payload:{error}});
+    const requestKey=body.requestKey;
+    if(typeof requestKey!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestKey))
+      return fail(400,'Reload My Orders and try again.');
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const profile=repeatProfile.get(email);
+      if(!profile){db.exec('ROLLBACK');return fail(403,'A successful demo payment is required to use repeat quotes.');}
+      const saved=repeatSaved.get(email,requestKey);
+      const q=validate({...body,email,phone:profile.phone},id=>Boolean(saved&&id===saved.productId)||products.has(id));
+      if(!q){db.exec('ROLLBACK');return fail(400,'Check your company, product, quantity, delivery details and consent.');}
+      if(saved){
+        db.exec('COMMIT');
+        const fields=['company','contact','productId','quantity','unit','destination','message'];
+        return fields.every(k=>saved[k]===q[k])?{status:200,payload:{reference:saved.id}}:
+          fail(409,'This request was already saved with different details. Refresh My Orders before starting a new quote.');
+      }
+      const hourAgo=new Date(Date.now()-3600000).toISOString();
+      if(repeatCount.get(email,hourAgo).n>=12){db.exec('ROLLBACK');return fail(429,'Too many quote requests. Try again later.');}
+      const reference=saveQuote(q,profile.verified_at);
+      repeatInsert.run(reference,profile.source,email,requestKey);
+      db.exec('COMMIT');
+      return {status:201,payload:{reference}};
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
+  const returningQuotes={profile(email){
+    const profile=repeatProfile.get(email);
+    return profile?{company:profile.company,contact:profile.contact}:null;
+  },submit:repeatSubmit};
+  const buyerWorkflow=prepareBuyerWorkflow(db,{demoOrigin:demoRequest,readJson,returningQuotes});
+  const shipping=prepareShipping(db,{demoOrigin:demoRequest});
+  const handleAdmin=adminApi(db,{allowedOrigin,buyerWorkflow,shipping});
   return createServer({requestTimeout:12000,headersTimeout:8000,maxHeaderSize:8192},async(req,res)=>{
     const send=(status,payload)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(payload));};
     const path=(req.url || '').split('?')[0];
@@ -119,9 +166,7 @@ export function app(db,{allowedOrigin, rateMax=12, contactEnv,deliverDemo}={}) {
       const proof=input.body.challengeId;
       const verifiedAt=verification.check(proof,q);
       if(!verifiedAt)return send(403,{error:'Verify both your email and phone before submitting.',code:'verification_required'});
-      const id='MC-'+randomUUID();
-      insert.run(id,new Date().toISOString(),q.company,q.contact,q.email,q.productId,q.quantity,q.unit,q.destination,q.message,
-        q.phone,verifiedAt,'local-demo',productName.get(q.productId).name);
+      const id=saveQuote(q,verifiedAt);
       verification.consume(proof);
       return send(201,{reference:id});
     }catch{

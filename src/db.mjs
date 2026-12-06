@@ -51,6 +51,11 @@ export function database(path) {
       carrier TEXT NOT NULL, tracking_reference TEXT NOT NULL, shipping_address TEXT NOT NULL,
       dispatch_date TEXT NOT NULL, updated_at TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS demo_repeat_quotes (
+      quote_id TEXT PRIMARY KEY REFERENCES quotes(id),
+      source_quote_id TEXT NOT NULL REFERENCES quotes(id),
+      email TEXT NOT NULL, request_key TEXT NOT NULL, UNIQUE (email,request_key)
+    ) STRICT;
   `);
   // Existing local databases keep their quotes; old records are not marked verified.
   db.exec('BEGIN IMMEDIATE');

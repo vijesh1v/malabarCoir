@@ -22,15 +22,30 @@
 <label>New password<input name="password" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
 <label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
 <button class="button" type="submit">Create buyer account</button>
-<a class="secondary" href="/buyer">Already have an account? Sign in</a>
+<a class="secondary" href="/buyer/login">Already have an account? Sign in</a>
 </form></section>
-<section id="buyer-login-panel" class="admin-panel login-panel" hidden>
-<h2>Buyer sign-in</h2><p>For your first sign-in, use the invitation that came with your approved quote.</p>
-<form id="buyer-login" method="post" action="/api/buyer/login">
-<label>Quote email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
-<button class="button" type="submit">Sign in</button>
-</form></section>
+<section class="admin-panel" id="repeat-panel" hidden aria-labelledby="repeat-title">
+<div class="order-title"><div><h2 id="repeat-title">Request another quote</h2>
+<p id="repeat-hint">Use your verified buyer account after your first successful demo payment.</p></div>
+<button class="button" type="button" id="start-repeat" aria-expanded="false" aria-controls="repeat-form" hidden>New quote</button></div>
+<form id="repeat-form" method="post" action="/api/buyer/quotes" hidden>
+<p class="field-note">Your verified email and phone are reused. This is a new quote request, not a payment or order.</p>
+<div class="grid">
+<label>Company<input name="company" autocomplete="organization" maxlength="120" required></label>
+<label>Contact name<input name="contact" autocomplete="name" maxlength="100" required></label>
+</div>
+<label for="repeat-product">Product</label><select name="productId" id="repeat-product" required><option value="">Select a product</option></select>
+<div class="grid">
+<label>Quantity<input name="quantity" type="number" min="1" max="1000000" step="1" required></label>
+<div><label for="repeat-unit">Unit</label><select name="unit" id="repeat-unit" required><option value="">Select unit</option><option value="pieces">Pieces</option><option value="cartons">Cartons</option><option value="kilograms">Kilograms</option><option value="pallets">Pallets</option></select></div>
+</div>
+<label>Delivery city, state and country<input name="destination" maxlength="120" required></label>
+<label>Request notes (optional)<textarea name="message" maxlength="1200" rows="3"></textarea></label>
+<label class="check"><input name="consent" type="checkbox" required><span>I agree to store this test request for the seller to review.</span></label>
+<button class="button" type="submit" disabled>Submit new quote</button>
+</form>
+<p id="repeat-state" role="status" tabindex="-1"></p>
+</section>
 <section id="buyer-quotes" class="admin-panel" hidden aria-labelledby="buyer-quotes-title">
 <h2 id="buyer-quotes-title">My Orders</h2><p>See the quotes linked to this account. Demo checkout does not charge any money.</p>
 <div id="buyer-quote-list"></div>

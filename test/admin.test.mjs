@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { once } from 'node:events';
 import { get as httpGet } from 'node:http';
@@ -194,7 +195,7 @@ test('approve a verified quote, preview notifications, and redeem a single-use b
   assert.equal((await get('/api/buyer/quotes',headers)).status,401);
   assert.equal((await post('/api/buyer/login',{email:quote.email,password:buyerPassword})).status,200);
   const existing=await (await post(route,{action:'new-preview'},auth)).json();
-  assert.equal(existing.buyerPath,'/buyer');
+  assert.equal(existing.buyerPath,'/buyer/login');
   const detail=await (await get('/api/admin/quotes/'+reference,auth)).json();
   assert.equal(detail.quote.status,'approved');
   assert.equal(detail.approval.price.total_cents,125099);
@@ -247,6 +248,14 @@ test('demo checkout is buyer-scoped, uses the approved amount, and records at mo
   assert(!(await filter('ready')).some(q=>q.id===alice.reference));
   assert.equal((await get('/api/admin/quotes?shipping=unknown',admin)).status,400);
 
+  const repeat={requestKey:randomUUID(),company:'Sample Retail',contact:'Purchase Desk',productId:'door-mats',
+    quantity:700,unit:'pieces',destination:'Boston, MA',message:'Repeat sample',consent:true,
+    email:'other@example.com',phone:'+12025550123'};
+  const startRepeat=(who,body=repeat)=>post('/api/buyer/quotes',body,who.buyer);
+  assert.equal((await post('/api/buyer/quotes',repeat)).status,401);
+  assert.equal((await startRepeat(alice)).status,403);
+  assert.equal((await (await get('/api/buyer/session',alice.buyer)).json()).repeatQuote,null);
+
   const concurrent=await Promise.all([newAttempt(alice),newAttempt(alice)]);
   assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,201]);
   const [initial,duplicate]=await Promise.all(concurrent.map(r=>r.json()));
@@ -298,5 +307,22 @@ test('demo checkout is buyer-scoped, uses the approved amount, and records at mo
   assert.equal((await post(ship,updated,admin)).status,200);
   assert.equal((await readOrders(alice)).find(q=>q.id===alice.reference).tracking_reference,updated.tracking_reference);
   assert.equal(db.prepare('SELECT count(*) n FROM demo_shipments WHERE quote_id=?').get(alice.reference).n,1);
+  const eligible=await (await get('/api/buyer/session',alice.buyer)).json();
+  assert.deepEqual(eligible.repeatQuote,{company:'Sample Buyer',contact:'Example'});
+  assert.equal((await startRepeat(bob)).status,403);
+  assert.equal((await startRepeat(alice,{...repeat,consent:false})).status,400);
+  assert.equal((await post('/api/buyer/quotes',repeat,{...alice.buyer,Origin:'https://other.example'})).status,403);
+  const parallel=await Promise.all([startRepeat(alice),startRepeat(alice)]);
+  assert.deepEqual(parallel.map(r=>r.status).sort(),[200,201]);
+  const results=await Promise.all(parallel.map(r=>r.json()));
+  const newRef=results[0].reference;
+  assert.equal(newRef,results[1].reference);
+  assert.equal((await startRepeat(alice,{...repeat,quantity:701})).status,409);
+  const row=(await (await get('/api/admin/quotes/'+newRef,admin)).json()).quote;
+  assert.equal(row.repeat_verified_from,alice.reference);
+  assert.equal(row.email,'alice@example.com');assert.equal(row.phone,'+12025550121');
+  assert.equal(row.status,'new');assert.equal(row.payment_status,null);
+  assert((await readOrders(alice)).some(q=>q.id===newRef));
+  assert(!(await readOrders(bob)).some(q=>q.id===newRef));
 
 });
