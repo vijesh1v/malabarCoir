@@ -35,36 +35,50 @@
 </section>
 <div class="admin-grid" id="admin-catalog">
 <section class="admin-panel" id="editor">
+<div class="panel-actions catalog-editor-tabs" aria-label="Catalog editor">
+<button class="button small" type="button" id="product-mode" aria-pressed="true" aria-controls="product-panel">Product</button>
+<button class="button small secondary-button" type="button" id="category-mode" aria-pressed="false" aria-controls="category-panel">Category</button>
+</div>
+<div id="product-panel">
 <h2 id="editor-title" tabindex="-1">Add a product</h2>
 <form id="product-form" method="post" action="/api/admin/products">
 <label>Product name<input name="name" maxlength="100" required></label>
 <label>SKU (optional)<input name="sku" maxlength="48" placeholder="e.g. IND-CP-BLK-501"></label>
-<label>Category<input list="category-options" name="category" maxlength="80" placeholder="Choose or type a category" required></label>
-<datalist id="category-options"></datalist>
+<label>Product category<select name="category" required><option value="">Choose a category</option></select></label>
+<button type="button" class="button small secondary-button editor-create-category" id="new-category">+ Create a category</button>
 <label>Short label (optional)<input name="badge" maxlength="40" placeholder="e.g. Wholesale mats"></label>
 <label>Description<textarea name="description" maxlength="400" rows="4" required></textarea></label>
+<figure id="product-image-preview" class="editor-image-preview" hidden><img alt="Current product image"><figcaption></figcaption></figure>
 <label>Product photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required aria-describedby="photo-note"></label>
 <p class="field-note" id="photo-note">Choose one JPG, PNG or WebP image, up to 2 MB.</p>
 <label id="visibility" class="visibility" hidden><input name="active" type="checkbox" checked> Show this product on the storefront</label>
 <div class="panel-actions"><button class="button" type="submit" id="save-product">Add product</button><button class="button secondary-button" type="button" id="cancel-edit" hidden>Cancel edit</button></div>
 </form>
-<hr>
-<h2>Category cover</h2>
-<p class="field-note">Upload a collage or a cover photo. Without a cover, the site shows a collage of products in the category.</p>
-<form id="category-cover-form" method="post" action="/api/admin/category-cover">
-<label>Category<select name="category" required><option value="">Choose a category</option></select></label>
+</div>
+<div id="category-panel" hidden>
+<h2 id="category-editor-title" tabindex="-1">Manage categories</h2>
+<form id="category-cover-form" method="post" action="/api/admin/categories">
+<label>Category to manage<select name="category"><option value="">Create a new category</option></select></label>
+<label>Category name<input name="name" maxlength="80" required></label>
+<figure id="category-image-preview" class="editor-image-preview" hidden><img alt="Current category cover"><figcaption>Current cover</figcaption></figure>
 <p id="cover-state" class="field-note" role="status"></p>
-<label>Cover image<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+<label>Cover image (optional)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<p class="field-note">JPG, PNG or WebP, up to 2 MB. Leave blank to keep the current cover, or use an automatic collage if there is no cover.</p>
 <div class="panel-actions">
-<button class="button" type="submit">Save cover image</button>
+<button class="button" type="submit">Create category</button>
 <button class="button secondary-button" type="button" id="reset-cover" hidden>Use automatic collage</button>
+<button class="button secondary-button" type="button" id="use-category" hidden>Use in product form</button>
 </div>
 </form>
+</div>
 </section>
 <section class="admin-panel inventory" aria-labelledby="inventory-title">
 <div class="inventory-nav">
 <h2 id="inventory-title" tabindex="-1">Product categories</h2>
+<div class="panel-actions">
 <button class="button small secondary-button" id="inventory-back" type="button" hidden>← All categories</button>
+<button class="button small secondary-button" id="inventory-edit-category" type="button" hidden>Edit category</button>
+</div>
 </div>
 <p id="inventory-hint">Choose a category to browse and edit its products.</p>
 <label>Find a product<input id="search-products" type="search" placeholder="Search all products by SKU or name" disabled></label>

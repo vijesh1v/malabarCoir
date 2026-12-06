@@ -5,9 +5,11 @@ const save=$('save-product'), file=editor.elements.namedItem('photo');
 const cancel=$('cancel-edit'), submit=login.querySelector('button');
 const searchProducts=$('search-products'), categoryEntries=$('admin-categories'), inventoryBack=$('inventory-back');
 const inventoryTitle=$('inventory-title'), inventoryHint=$('inventory-hint'), inventoryCount=$('product-count');
+const productCategory=editor.elements.namedItem('category');
+const productMode=$('product-mode'), categoryMode=$('category-mode'), inventoryEdit=$('inventory-edit-category');
 const coverForm=$('category-cover-form'),coverSelect=coverForm.elements.namedItem('category');
 const coverInput=coverForm.elements.namedItem('photo'),coverSave=coverForm.querySelector('[type=submit]');
-const coverReset=$('reset-cover'),coverState=$('cover-state');
+const coverReset=$('reset-cover'),coverState=$('cover-state'),coverName=coverForm.elements.namedItem('name'), useCategory=$('use-category');
 let csrf='', selected=null, products=[],categories=[],savingCover=false;
 let activeCategory=null,categoryButtons=new Map();
 let quotePage=1, quoteListVersion=0, detailVersion=0;
@@ -249,7 +251,8 @@ async function call(path,method='GET',body) {
   return data;
 }
 function signedOut(message,failed=false){
-  csrf='';products=[];categories=[];activeCategory=null;searchProducts.value='';renderProducts();coverForm.reset();updateCoverState();setEditor();shippingFilter.value='all';showSection(false);
+  csrf='';products=[];categories=[];activeCategory=null;searchProducts.value='';renderProducts();fillCategorySelects();coverForm.reset();updateCoverState();setEditor();shippingFilter.value='all';showSection(false);
+  showEditor('product');
   panel.hidden=false;workspace.hidden=true;logout.hidden=true;login.reset();
   say(message,failed);
 }
@@ -259,33 +262,51 @@ async function signedIn(user){
   try{await refresh();}
   catch(e){error(e,'Could not load products.');}
 }
-function setEditor(p=null,focus=false) {
+function showEditor(mode,focus=false){
+  const isProduct=mode==='product';
+  $('product-panel').hidden=!isProduct;
+  $('category-panel').hidden=isProduct;
+  productMode.setAttribute('aria-pressed',String(isProduct));
+  categoryMode.setAttribute('aria-pressed',String(!isProduct));
+  productMode.classList.toggle('secondary-button',!isProduct);
+  categoryMode.classList.toggle('secondary-button',isProduct);
+  if(focus)$(isProduct?'editor-title':'category-editor-title').focus();
+}
+function showImage(id,src,caption){
+  const figure=$(id),img=figure.querySelector('img');
+  if(src)img.src=src;
+  else img.removeAttribute('src');
+  figure.querySelector('figcaption').textContent=caption;
+  figure.hidden=!src;
+}
+function setEditor(p=null,focus=false,category=activeCategory){
   selected=p;
   editor.reset();
-  for(const key of ['name','sku','category','badge','description'])editor.elements.namedItem(key).value=p?.[key]||'';
+  for(const key of ['name','sku','badge','description'])editor.elements.namedItem(key).value=p?.[key]||'';
+  productCategory.value=p?.category??category??'';
   editor.elements.namedItem('active').checked=p?.active??true;
   $('visibility').hidden=!p;cancel.hidden=!p;
   file.required=!p;
-  $('photo-note').textContent=p?'Leave the photo field empty to keep the current image. JPG, PNG or WebP, up to 2 MB.':'Choose one JPG, PNG or WebP image, up to 2 MB.';
+  showImage('product-image-preview',p?.previewUrl,p?.photoUrl?'Current product photo':'Starter illustration');
+  $('photo-note').textContent=p?'Leave this blank to keep the current image. JPG, PNG or WebP, up to 2 MB.':'Choose one JPG, PNG or WebP photo, up to 2 MB.';
   save.textContent=p?'Save changes':'Add product';
   $('editor-title').textContent=p?'Edit product':'Add a product';
-  if(focus)$('editor-title').focus();
+  if(focus)showEditor('product',true);
 }
-async function refresh(){
-  ({products,categories}=await call('products'));
-  const previous=coverSelect.value;
-  const empty=element('option','Choose a category');empty.value='';
-  coverSelect.replaceChildren(empty);
-  for(const category of categories){
-    const option=element('option',category.name);option.value=category.name;coverSelect.append(option);
+function fillCategorySelects(product=productCategory.value,cover=coverSelect.value){
+  for(const [select,placeholder,value] of [[productCategory,'Choose a category',product],[coverSelect,'Create a new category',cover]]){
+    const empty=element('option',placeholder);empty.value='';
+    select.replaceChildren(empty,...categories.map(category=>{
+      const option=element('option',category.name);option.value=category.name;return option;
+    }));
+    select.value=categories.some(c=>c.name===value)?value:'';
   }
-  if(categories.some(c=>c.name===previous))coverSelect.value=previous;
+}
+async function refresh(product=productCategory.value,cover=coverSelect.value){
+  ({products,categories}=await call('products'));
+  fillCategorySelects(product,cover);
   updateCoverState();
   if(activeCategory&&!categories.some(c=>c.name===activeCategory))activeCategory=null;
-  $('category-options').replaceChildren();
-  for(const category of [...new Set(products.map(p=>p.category))]){
-    const o=element('option');o.value=category;$('category-options').append(o);
-  }
   renderProducts();
 }
 function showInventoryCategory(name){
@@ -293,7 +314,10 @@ function showInventoryCategory(name){
   activeCategory=name;
   searchProducts.value='';
   renderProducts();
-  if(name!==null)inventoryTitle.focus();
+  if(name!==null){
+    if(!selected&&!productCategory.value)productCategory.value=name;
+    inventoryTitle.focus();
+  }
   else (categoryButtons.get(previous)||inventoryTitle).focus();
 }
 function renderProducts(){
@@ -304,10 +328,11 @@ function renderProducts(){
   inventoryTitle.textContent=activeCategory??(filter?'Search results':'Product categories');
   inventoryHint.textContent=browsing?'Choose a category to browse and edit its products.':'Select Edit to update a product or change its visibility.';
   inventoryBack.hidden=browsing;
+  inventoryEdit.hidden=activeCategory===null;
   entries.hidden=browsing;
   categoryEntries.hidden=!browsing;
   if(browsing){
-    inventoryCount.textContent=categories.length?categories.length+' '+(categories.length===1?'category':'categories'):'No products yet. Add a product to create a category.';
+    inventoryCount.textContent=categories.length?categories.length+' '+(categories.length===1?'category':'categories'):'No categories yet. Create one to start adding products.';
     for(const category of categories){
       const item=element('li'), button=element('button');
       button.type='button';button.className='inventory-category';
@@ -324,9 +349,9 @@ function renderProducts(){
   }
   const scoped=products.filter(p=>activeCategory===null||p.category===activeCategory);
   const shown=scoped.filter(p=>!filter||[p.name,p.sku,p.category].some(value=>value?.toLowerCase().includes(filter)));
-  inventoryCount.textContent=shown.length?(filter?shown.length+' of '+scoped.length+' products':shown.length+' '+(shown.length===1?'product':'products')):'No matching products.';
+  inventoryCount.textContent=shown.length?(filter?shown.length+' of '+scoped.length+' products':shown.length+' '+(shown.length===1?'product':'products')):(filter?'No matching products.':'No products in this category yet.');
   for(const p of shown){
-    const thumb=(p.active&&p.photoUrl)||(!p.photoUrl&&p.sampleUrl);
+    const thumb=p.previewUrl;
     const item=element('li'), thumbnail=element(thumb?'img':'span');
     thumbnail.className='thumb';
     if(thumbnail.tagName==='IMG'){thumbnail.src=thumb;thumbnail.alt='';thumbnail.loading='lazy';}
@@ -351,33 +376,65 @@ function imageData(blob){
   });
 }
 function updateCoverState(){
-  const selectedCategory=categories.find(c=>c.name===coverSelect.value);
-  coverReset.hidden=!selectedCategory?.coverUrl;
-  coverReset.disabled=savingCover;
-  coverSave.disabled=savingCover||!selectedCategory;
-  coverInput.disabled=savingCover||!selectedCategory;
-  coverSelect.disabled=savingCover;
-  coverState.textContent=selectedCategory?
-    (selectedCategory.coverUrl?'Custom cover image is set.':'Automatic product collage is in use.'):'';
+  const current=categories.find(c=>c.name===coverSelect.value);
+  showImage('category-image-preview',current?.previewUrl,'Current category cover');
+  coverReset.hidden=!current?.previewUrl;
+  useCategory.hidden=!current;
+  for(const input of [coverSelect,coverName,coverInput,coverSave,coverReset,useCategory])input.disabled=savingCover;
+  coverSave.textContent=current?'Save category':'Create category';
+  coverState.textContent=current?(current.previewUrl?'Replace the current cover or switch back to the automatic collage.':'The storefront will use an automatic product collage.'):'A new category stays off the storefront until it has a visible product.';
 }
-async function saveCover(remove=false){
-  const category=coverSelect.value;
-  const file=coverInput.files[0];
-  if(savingCover||!category||(!remove&&!file))return;
+function editCategory(name,focus=false){
+  coverSelect.value=name??'';
+  coverName.value=coverSelect.value;
+  coverInput.value='';
+  updateCoverState();
+  showEditor('category');
+  if(focus)coverName.focus();
+}
+async function saveCategory(remove=false){
+  if(savingCover||save.disabled)return;
+  const original=coverSelect.value||null;
+  if(remove&&!original)return;
+  if(!remove&&!coverName.reportValidity())return;
+  const name=remove?original:coverName.value.trim();
+  const chosen=coverInput.files[0];
+  const prevProduct=productCategory.value;
   savingCover=true;updateCoverState();
   try{
-    if(file&&!remove&&file.size>2*1024*1024)throw new Error('Choose a cover image up to 2 MB.');
-    const result=await call('category-cover','POST',{category,photo:remove?null:await imageData(file)});
-    const at=categories.findIndex(c=>c.name===category);
-    if(at>=0)categories[at]=result.category;
-    coverInput.value='';
-    say(remove?'Automatic collage restored.':'Cover image saved for '+category+'.');state.focus();
-  }catch(e){error(e,'Could not save the category cover.');}
+    const body={original,name};
+    if(remove)body.photo=null;
+    else if(chosen){
+      if(chosen.size>2*1024*1024)throw new Error('Choose a cover image up to 2 MB.');
+      body.photo=await imageData(chosen);
+    }
+    const {category}=await call('categories','POST',body);
+    if(original&&activeCategory===original)activeCategory=category.name;
+    // Keep the current editor usable if the save succeeds but the refresh fails.
+    categories=[...categories.filter(c=>c.name!==original),category];
+    if(original&&original!==category.name)products=products.map(p=>p.category===original?{...p,category:category.name}:p);
+    fillCategorySelects(original&&prevProduct===original?category.name:prevProduct,category.name);
+    coverName.value=category.name;coverInput.value='';
+    renderProducts();
+    say(remove?'Automatic collage restored.':original?'Category saved: '+category.name+'.':'Category created: '+category.name+'.');
+    try{await refresh();}
+    catch(e){error(e,'The category was saved, but the catalog could not refresh.');}
+    state.focus();
+  }catch(e){error(e,'Could not save the category.');}
   finally{savingCover=false;updateCoverState();}
 }
-coverSelect.addEventListener('change',()=>{coverInput.value='';updateCoverState();});
-coverForm.addEventListener('submit',e=>{e.preventDefault();saveCover();});
-coverReset.addEventListener('click',()=>saveCover(true));
+productMode.addEventListener('click',()=>showEditor('product',true));
+categoryMode.addEventListener('click',()=>showEditor('category',true));
+$('new-category').addEventListener('click',()=>editCategory(null,true));
+inventoryEdit.addEventListener('click',()=>editCategory(activeCategory,true));
+coverSelect.addEventListener('change',()=>editCategory(coverSelect.value));
+coverForm.addEventListener('submit',e=>{e.preventDefault();saveCategory();});
+coverReset.addEventListener('click',()=>saveCategory(true));
+useCategory.addEventListener('click',()=>{
+  productCategory.value=coverSelect.value;
+  showEditor('product');
+  productCategory.focus();
+});
 login.addEventListener('submit',async e=>{
   e.preventDefault();if(submit.disabled)return;
   submit.disabled=true;
@@ -389,7 +446,7 @@ login.addEventListener('submit',async e=>{
   finally{submit.disabled=false;}
 });
 editor.addEventListener('submit',async e=>{
-  e.preventDefault();if(save.disabled)return;
+  e.preventDefault();if(save.disabled||savingCover)return;
   save.disabled=true;
   const input=new FormData(editor), product={};
   for(const key of ['name','sku','category','badge','description'])product[key]=input.get(key);
@@ -401,7 +458,7 @@ editor.addEventListener('submit',async e=>{
       product.photo=await imageData(photo);
     }
     const result=await call('products'+(selected?'/'+encodeURIComponent(selected.id):''),'POST',product);
-    setEditor();
+    setEditor(null,false,result.product.category);
     say(result.product.name+' saved. '+(result.product.active?'It is visible on the storefront.':'It is hidden from the storefront.'));
     try{await refresh();}
     catch(e){error(e,'The product was saved, but the list could not refresh.');}

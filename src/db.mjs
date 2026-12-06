@@ -27,6 +27,7 @@ export function database(path) {
       CHECK((photo_id IS NULL) = (photo IS NULL))
     ) STRICT;
 
+    CREATE TABLE IF NOT EXISTS catalog_categories (name TEXT PRIMARY KEY COLLATE NOCASE) STRICT;
     CREATE TABLE IF NOT EXISTS category_covers (
       category TEXT PRIMARY KEY, photo_id TEXT NOT NULL UNIQUE, photo BLOB NOT NULL
     ) STRICT;
@@ -78,7 +79,7 @@ export function database(path) {
     db.exec('CREATE INDEX IF NOT EXISTS quote_created_idx ON quotes(created_at DESC,id DESC);');
     const seed=db.prepare("INSERT OR IGNORE INTO products (id,category,name,description,badge,illustration,position,sku) VALUES (?,?,?,?,?,?,?,?)");
     for(const [i,p] of catalog.entries()) seed.run(p.id,p.category,p.name,p.description,p.badge,p.image,i,p.sku??null);
-    db.exec('COMMIT');
+    db.exec('INSERT OR IGNORE INTO catalog_categories(name) SELECT category FROM products; INSERT OR IGNORE INTO catalog_categories(name) SELECT category FROM category_covers; COMMIT');
   } catch (error) {
     db.exec('ROLLBACK'); db.close(); throw error;
   }

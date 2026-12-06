@@ -206,13 +206,18 @@ test('catalog migration preserves existing product edits and never overwrites up
       active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), CHECK((photo_id IS NULL) = (photo IS NULL))
     ) STRICT;
     INSERT INTO products VALUES ('door-mats','Entrance','Seller custom mat','My saved description','Saved','mat',NULL,NULL,0,0);
-    INSERT INTO products VALUES ('coir-fiber','Custom fibers','Seller custom fibers','My saved description','Saved','fiber',NULL,NULL,2,1);`);
+    INSERT INTO products VALUES ('coir-fiber','Custom fibers','Seller custom fibers','My saved description','Saved','fiber',NULL,NULL,2,1);
+    CREATE TABLE category_covers (category TEXT PRIMARY KEY,photo_id TEXT NOT NULL UNIQUE,photo BLOB NOT NULL) STRICT;
+    INSERT INTO category_covers VALUES ('Custom fibers','old-cover-id',x'010203');`);
     old.close();
     const upgraded=database(path);
     const before=upgraded.prepare('SELECT name,category,active FROM products WHERE id=?');
     assert.equal(before.get('door-mats').name,'Seller custom mat');
     assert.equal(before.get('door-mats').active,0);
     assert.equal(before.get('coir-fiber').category,'Custom fibers');
+    assert.equal(upgraded.prepare("SELECT name FROM catalog_categories WHERE name='Custom fibers'").get().name,'Custom fibers');
+    assert.deepEqual([...upgraded.prepare("SELECT photo FROM category_covers WHERE category='Custom fibers'").get().photo],[1,2,3]);
+    upgraded.prepare("INSERT INTO catalog_categories VALUES ('Empty category')").run();
     upgraded.prepare("UPDATE products SET name='Updated Washed Block',active=0 WHERE sku='IND-CP-BLK-501'").run();
     upgraded.close();
     const reopened=database(path);
@@ -221,6 +226,7 @@ test('catalog migration preserves existing product edits and never overwrites up
       assert.equal(updated.name,'Updated Washed Block');
       assert.equal(updated.active,0);
       assert.equal(reopened.prepare('SELECT count(*) n FROM products').get().n,59);
+      assert.ok(reopened.prepare("SELECT name FROM catalog_categories WHERE name='Empty category'").get());
     }finally{reopened.close();}
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
