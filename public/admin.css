@@ -78,3 +78,13 @@ input::file-selector-button{font:inherit;color:var(--pine);background:#e7eddd;bo
 .order-stage dd { margin: 0 0 .5rem; white-space: pre-wrap; }
 .order-stage p:not(.order-badge):not(.stage-amount) { margin: .3rem 0; }
 @media (max-width: 650px) { .order-stage-grid { grid-template-columns: 1fr; } }
+
+.inventory-nav{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.inventory-nav h2{min-width:0;overflow-wrap:anywhere}
+.inventory #admin-categories{display:grid;gap:.55rem}
+.inventory #admin-categories li{display:block;padding:0;border:0}
+.inventory-category{width:100%;display:flex;justify-content:space-between;align-items:center;gap:.65rem;text-align:left;min-height:48px;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.5rem;background:var(--paper);color:var(--ink)}
+.inventory-category:hover{border-color:var(--pine);background:var(--soft)}
+.inventory-category>span:first-child{min-width:0;overflow-wrap:anywhere}
+.inventory-category>span:last-child{font-size:1.35rem;color:var(--pine)}
+.inventory #product-count{margin-top:.5rem}

@@ -3,11 +3,13 @@ const login=$('login'), panel=$('login-panel'), workspace=$('workspace'), editor
 const logout=$('logout'), state=$('admin-status'), entries=$('admin-products');
 const save=$('save-product'), file=editor.elements.namedItem('photo');
 const cancel=$('cancel-edit'), submit=login.querySelector('button');
-const searchProducts=$('search-products');
+const searchProducts=$('search-products'), categoryEntries=$('admin-categories'), inventoryBack=$('inventory-back');
+const inventoryTitle=$('inventory-title'), inventoryHint=$('inventory-hint'), inventoryCount=$('product-count');
 const coverForm=$('category-cover-form'),coverSelect=coverForm.elements.namedItem('category');
 const coverInput=coverForm.elements.namedItem('photo'),coverSave=coverForm.querySelector('[type=submit]');
 const coverReset=$('reset-cover'),coverState=$('cover-state');
 let csrf='', selected=null, products=[],categories=[],savingCover=false;
+let activeCategory=null,categoryButtons=new Map();
 let quotePage=1, quoteListVersion=0, detailVersion=0;
 const quotes=$('admin-quotes'), quoteList=$('quote-list'), quoteDetail=$('quote-detail');
 const quoteStatus=$('quote-list-state'), previous=$('previous-quotes'), next=$('next-quotes');
@@ -247,7 +249,7 @@ async function call(path,method='GET',body) {
   return data;
 }
 function signedOut(message,failed=false){
-  csrf='';products=[];categories=[];searchProducts.value='';$('product-count').textContent='';coverForm.reset();updateCoverState();entries.replaceChildren();setEditor();shippingFilter.value='all';showSection(false);
+  csrf='';products=[];categories=[];activeCategory=null;searchProducts.value='';renderProducts();coverForm.reset();updateCoverState();setEditor();shippingFilter.value='all';showSection(false);
   panel.hidden=false;workspace.hidden=true;logout.hidden=true;login.reset();
   say(message,failed);
 }
@@ -279,18 +281,50 @@ async function refresh(){
   }
   if(categories.some(c=>c.name===previous))coverSelect.value=previous;
   updateCoverState();
-  entries.replaceChildren();
+  if(activeCategory&&!categories.some(c=>c.name===activeCategory))activeCategory=null;
   $('category-options').replaceChildren();
   for(const category of [...new Set(products.map(p=>p.category))]){
     const o=element('option');o.value=category;$('category-options').append(o);
   }
   renderProducts();
 }
+function showInventoryCategory(name){
+  const previous=activeCategory;
+  activeCategory=name;
+  searchProducts.value='';
+  renderProducts();
+  if(name!==null)inventoryTitle.focus();
+  else (categoryButtons.get(previous)||inventoryTitle).focus();
+}
 function renderProducts(){
-  entries.replaceChildren();
-  const filter=searchProducts.value.trim().toLowerCase();
-  const shown=products.filter(p=>[p.name,p.sku,p.category].some(value=>value?.toLowerCase().includes(filter)));
-  $('product-count').textContent=shown.length+' of '+products.length+' products';
+  entries.replaceChildren();categoryEntries.replaceChildren();categoryButtons.clear();
+  const filter=searchProducts.value.trim().toLowerCase(), browsing=activeCategory===null&&!filter;
+  searchProducts.disabled=!products.length;
+  searchProducts.placeholder=activeCategory===null?'Search all products by SKU or name':'Search within this category';
+  inventoryTitle.textContent=activeCategory??(filter?'Search results':'Product categories');
+  inventoryHint.textContent=browsing?'Choose a category to browse and edit its products.':'Select Edit to update a product or change its visibility.';
+  inventoryBack.hidden=browsing;
+  entries.hidden=browsing;
+  categoryEntries.hidden=!browsing;
+  if(browsing){
+    inventoryCount.textContent=categories.length?categories.length+' '+(categories.length===1?'category':'categories'):'No products yet. Add a product to create a category.';
+    for(const category of categories){
+      const item=element('li'), button=element('button');
+      button.type='button';button.className='inventory-category';
+      const info=element('span');
+      info.append(element('strong',category.name),element('small',category.count+' '+(category.count===1?'product':'products')));
+      const arrow=element('span','›');
+      arrow.setAttribute('aria-hidden','true');
+      button.append(info,arrow);
+      button.addEventListener('click',()=>showInventoryCategory(category.name));
+      categoryButtons.set(category.name,button);
+      item.append(button);categoryEntries.append(item);
+    }
+    return;
+  }
+  const scoped=products.filter(p=>activeCategory===null||p.category===activeCategory);
+  const shown=scoped.filter(p=>!filter||[p.name,p.sku,p.category].some(value=>value?.toLowerCase().includes(filter)));
+  inventoryCount.textContent=shown.length?(filter?shown.length+' of '+scoped.length+' products':shown.length+' '+(shown.length===1?'product':'products')):'No matching products.';
   for(const p of shown){
     const thumb=(p.active&&p.photoUrl)||(!p.photoUrl&&p.sampleUrl);
     const item=element('li'), thumbnail=element(thumb?'img':'span');
@@ -307,6 +341,7 @@ function renderProducts(){
   }
 }
 searchProducts.addEventListener('input',renderProducts);
+inventoryBack.addEventListener('click',()=>showInventoryCategory(null));
 function imageData(blob){
   return new Promise((resolve,reject)=>{
     const reader=new FileReader();

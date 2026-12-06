@@ -53,7 +53,7 @@ After the account's first successful demo payment, **New quote** becomes availab
 
 1. On the storefront, open **Products**. Choose a category tile, then browse individual products and their SKUs. **Request quote** opens the quote form with the category and product selected.
 2. On the storefront or in a verified buyer's **My Orders → New quote**, choose a category and then a product card or product option. Check the selected image, SKU and description before submitting.
-3. Use **Admin → Catalog → Products → Edit** to replace any product illustration with its own photo and confirm the supplied specs. Product IDs stay stable even if the SKU or title changes. Keep unconfirmed items hidden before going live.
+3. In **Admin → Catalog**, choose a category and then **Edit** beside the product. The search box finds products by name or SKU across all categories, or within the category you've opened. Replace any starter illustration with the supplier photo and confirm the supplied specs. Product IDs stay stable even if the SKU or title changes. Keep unconfirmed items hidden before going live.
 4. Use **Admin → Catalog → Category cover** to upload a category photo or collage, or restore the automatic collage of product images. Uploads accept JPEG, PNG or WebP, up to 2 MB.
 
 Starter illustrations are explicitly labeled and are not supplier photography. Specs and availability must be checked with the supplier. The three legacy items can be hidden individually if they are not needed. No live sales, payments, notifications or shipping are enabled by this phase.

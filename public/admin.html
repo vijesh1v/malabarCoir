@@ -61,7 +61,17 @@
 </div>
 </form>
 </section>
-<section class="admin-panel inventory"><h2>Products</h2><p>Choose a product to edit its details or hide it from the storefront.</p><label>Find a product<input id="search-products" type="search" placeholder="Search by SKU, product or category"></label><p id="product-count" role="status" class="field-note"></p><ul id="admin-products"></ul></section>
+<section class="admin-panel inventory" aria-labelledby="inventory-title">
+<div class="inventory-nav">
+<h2 id="inventory-title" tabindex="-1">Product categories</h2>
+<button class="button small secondary-button" id="inventory-back" type="button" hidden>← All categories</button>
+</div>
+<p id="inventory-hint">Choose a category to browse and edit its products.</p>
+<label>Find a product<input id="search-products" type="search" placeholder="Search all products by SKU or name" disabled></label>
+<p id="product-count" role="status" class="field-note"></p>
+<ul id="admin-categories" aria-label="Product categories"></ul>
+<ul id="admin-products" aria-label="Products" hidden></ul>
+</section>
 </div>
 </div>
 </main>
