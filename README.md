@@ -100,3 +100,9 @@ The admin uses a salted scrypt password hash, short-lived server-side sessions, 
 - **test/**: integration checks; .github/workflows/ci.yml is ready to run them on GitHub.
 
 The file-backed database is for this private pilot. The HTTP API can be kept while replacing SQLite with PostgreSQL for production. No live hosting has been configured or audited.
+
+## PostgreSQL staging foundation (Phase 7)
+
+The [staging guide](database/staging/README.md) describes the private
+PostgreSQL schema, synthetic catalog, and verification checks. The app still
+runs on SQLite; this branch does not provision or deploy anything.
