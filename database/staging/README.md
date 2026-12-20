@@ -1,13 +1,16 @@
-# Malabar Coirs · PostgreSQL staging foundation
+# Malabar Coirs · PostgreSQL quote preview
 
-This branch starts a quote-only migration. It does not change the existing
-SQLite application, demo scripts, or production settings. No Supabase project
-or hosted storefront is created by this branch.
+Run a separate, loopback-only Node preview with a disposable PostgreSQL
+database. It uses the existing catalog and quote form, but saves only synthetic
+quotes. The SQLite demo stays available and unchanged. Nothing is deployed here.
 
 ## What is ready
 
 - `supabase/migrations/20261220092000_malabar_rfq.sql` creates the private
   `malabar` schema with categories, products, and quote requests.
+- `supabase/migrations/20261220094000_malabar_preview_role.sql` adds a
+  restricted role that can read the active catalog and insert a local-demo
+  quote, but cannot read, edit, or delete any quotes.
 - `database/staging/sample-catalog.sql` optionally seeds two fictional
   categories and three fictional products. It does not insert quotes, staff
   accounts, buyer accounts, prices, or credentials.
@@ -17,8 +20,9 @@ or hosted storefront is created by this branch.
 
 Compared with SQLite, quote timestamps are typed, categories have stable IDs,
 and accepted quotes require both verification timestamps. The timestamps are
-not proof by themselves: a later server adapter must only set them after
-validating the associated one-time verification challenges. No demo checkout,
+not proof by themselves. The preview requires both local test codes, then
+labels the quote `local-demo`. No email or SMS is sent. Demo quotes are not
+real-contact verifications. No demo checkout,
 approval, buyer invitation, or fulfillment records are imported. Do not
 apply this branch to an existing customer database or upload a SQLite file.
 
@@ -29,6 +33,7 @@ connection environment. Do not run these commands against production.
 
 ```text
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261220092000_malabar_rfq.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261220094000_malabar_preview_role.sql
 psql -X -v ON_ERROR_STOP=1 -f database/staging/sample-catalog.sql
 psql -X -v ON_ERROR_STOP=1 -f database/staging/sample-catalog.sql
 psql -X -v ON_ERROR_STOP=1 -f database/staging/verify.sql
@@ -38,19 +43,43 @@ The migration is versioned and runs once; the seed can be repeated. Keep
 connection credentials in a local secret store or host environment variables,
 never in a repo, a browser bundle, or chat.
 
+## Run the preview
+
+1. Run the steps above against a **separate, empty staging database**. If using
+   Supabase, leave the `malabar` schema out of the Data API (disable the Data API
+   if unused). Do not upload the local SQLite file.
+2. Provision a password for `malabar_preview` as the database owner before
+   enabling login. In an interactive `psql` session, run
+   `\password malabar_preview` then `alter role malabar_preview login;`.
+   Keep that password out of the SQL editor, shell history, Git and chat.
+   Do not use the owner, service key, or browser role in the app.
+3. In your local environment, set `MALABAR_PREVIEW_DATABASE_URL` to the
+   restricted login URL. Use the direct connection or
+   [Supabase session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres)
+   address. For the session pooler, use `malabar_preview.<project-ref>` in
+   place of `postgres.<project-ref>`. If needed, set `MALABAR_DB_CA_FILE` to the
+   trusted root certificate path from Supabase. Use a URL without query
+   parameters and URL-encode its password. TLS certificate and hostname
+   verification are enforced. Only for an isolated PostgreSQL instance on
+   `127.0.0.1`, you can explicitly set `MALABAR_LOCAL_DB_INSECURE=1`.
+4. Run `npm ci` and `npm run start:preview` (`npm.cmd` in Windows PowerShell
+   if needed). Open `http://127.0.0.1:3001`. Use `buyer@example.test` and
+   `+1 202 555 0123`, choose a sample product, and enter the two codes from
+   the local server terminal. On success the page displays a quote reference.
+   The quote can be checked by the database owner in the staging database.
+   For the old SQLite demo, keep using `npm run start:demo`.
+
+The preview refuses production mode and non-loopback listeners. Do not put it
+behind a tunnel or proxy. The test role is deliberately **not** a hosted app role.
+To close this staging access, stop the preview and set
+`alter role malabar_preview nologin;` as the owner.
+
 ## Before a hosted pilot
 
-1. Apply the migration to a separate empty Supabase staging project and use
-   only the opt-in sample catalog. Keep the schema out of the Supabase Data
-   API and disable that API if unused. The migration grants no browser or
-   application access.
-2. Connect the Node backend using a dedicated least-privilege runtime role.
-   Port the catalog, quote submission and staff review routes to asynchronous
-   PostgreSQL queries. Validate buyer/staff access, staff sessions, and
-   concurrent submission handling. Leave demo payments disabled.
-3. Add an approved verification provider before accepting hosted quote writes.
-   Keep delivery secrets server-side and test expiry and retry behavior with
-   fictional addresses and phone numbers first.
-4. Test the quote path against the actual staging database, including backup
-   and restore, before accepting any real buyer information. Product image
-   uploads, durable staff sessions, and quote notifications are separate work.
+1. Verify the dedicated staging database connection with synthetic data. The
+   tests use embedded PostgreSQL; they don't contact a Supabase account.
+2. Implement approved email and phone verification and a separate hosted role
+   that cannot insert demo quotes. Add authorized staff review and notifications.
+3. Verify the private host, authorization, backup/restore and the complete
+   synthetic quote path before accepting real customer data. Buyer login,
+   checkout, payment, shipping and real product uploads aren't part of this preview.

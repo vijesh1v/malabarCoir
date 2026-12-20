@@ -101,8 +101,10 @@ The admin uses a salted scrypt password hash, short-lived server-side sessions, 
 
 The file-backed database is for this private pilot. The HTTP API can be kept while replacing SQLite with PostgreSQL for production. No live hosting has been configured or audited.
 
-## PostgreSQL staging foundation (Phase 7)
+## PostgreSQL quote preview (Phase 8)
 
-The [staging guide](database/staging/README.md) describes the private
-PostgreSQL schema, synthetic catalog, and verification checks. The app still
-runs on SQLite; this branch does not provision or deploy anything.
+The [staging guide](database/staging/README.md) shows how to run the catalog
+and quote form against a dedicated PostgreSQL database. Use `npm run
+start:preview` for this loopback-only test with fictional contact details.
+The existing SQLite commands are unchanged. No hosted site, real contact
+verification, buyer accounts or payments are enabled by this branch.
