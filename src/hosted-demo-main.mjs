@@ -3,6 +3,37 @@ import { privateDemoAccess } from './private-demo-access.mjs';
 import { postgresRfq } from './postgres-rfq.mjs';
 import { postgresPreview } from './postgres-preview.mjs';
 
+function databaseStartupReason(error) {
+  const codes = {
+    28000: 'authentication-rejected', '28P01': 'password-rejected',
+    42501: 'role-permission-denied', '3F000': 'schema-not-found', '42P01': 'catalog-table-not-found',
+    '3D000': 'database-not-found', '57P03': 'database-not-accepting-connections',
+    XX000: 'database-or-pooler-internal-error',
+    SELF_SIGNED_CERT_IN_CHAIN: 'tls-untrusted-certificate-chain',
+    DEPTH_ZERO_SELF_SIGNED_CERT: 'tls-untrusted-server-certificate',
+    UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'tls-untrusted-server-certificate',
+    UNABLE_TO_GET_ISSUER_CERT: 'tls-issuer-certificate-not-found',
+    UNABLE_TO_GET_ISSUER_CERT_LOCALLY: 'tls-issuer-certificate-not-found',
+    CERT_HAS_EXPIRED: 'tls-certificate-expired',
+    ERR_TLS_CERT_ALTNAME_INVALID: 'tls-hostname-mismatch',
+    ERR_OSSL_PEM_NO_START_LINE: 'tls-ca-not-valid-pem',
+    ERR_OSSL_PEM_BAD_END_LINE: 'tls-ca-not-valid-pem',
+    ENOTFOUND: 'pooler-dns-lookup-failed', EAI_AGAIN: 'pooler-dns-lookup-failed',
+    ETIMEDOUT: 'connection-timeout', ECONNREFUSED: 'connection-refused',
+    ECONNRESET: 'connection-reset', ENETUNREACH: 'network-unreachable',
+    57014: 'database-query-canceled'
+  };
+  for (const entry of [error, error?.cause]) {
+    if (typeof entry?.code === 'string' && Object.hasOwn(codes, entry.code))
+      return codes[entry.code];
+    if (entry?.message === 'Connection terminated due to connection timeout' ||
+        entry?.message === 'timeout expired') return 'connection-timeout';
+    if (entry?.message === 'The preview requires its restricted database role.')
+      return 'unexpected-role-or-row-security';
+  }
+  return 'unclassified';
+}
+
 class SetupError extends Error {}
 const role = 'malabar_demo_web';
 let pool;
@@ -31,7 +62,11 @@ try {
   pool.on('error', () => console.error('A private demo database connection was lost.'));
   const rfq = postgresRfq(pool, { role, fixtureOnly: true });
   try { await rfq.verifyRole(); }
-  catch { throw new SetupError('Could not verify the restricted demo database login, TLS, or migrations.'); }
+  catch (error) {
+    // Do not log raw driver messages: they can contain connection details.
+    throw new SetupError('Could not verify the restricted demo database login, TLS, or migrations. Diagnostic: ' +
+      databaseStartupReason(error) + '.');
+  }
   const server = postgresPreview(rfq, {
     hosted, onError: () => console.error('A private demo request could not be completed.')
   });
