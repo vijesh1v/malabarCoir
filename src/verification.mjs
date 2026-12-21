@@ -29,7 +29,7 @@ export function loopbackPeer(req) {
 
 // This implementation is for a single-process, loopback-only demo. The deliver
 // callback must not log or return codes on any public surface.
-export function demoVerification(deliver, now=Date.now) {
+export function demoVerification(deliver, now=Date.now, demoCodes) {
   const entries = new Map();
   const sent = new Map();
   const key = randomBytes(32);
@@ -53,9 +53,9 @@ export function demoVerification(deliver, now=Date.now) {
         return {status:429,error:'Wait at least 30 seconds before requesting new codes.'};
       for (const dest of destinations) sent.set(dest,at+cooldown);
       const id=randomBytes(24).toString('hex');
-      const emailCode=makeCode();
-      let phoneCode;
-      do { phoneCode=makeCode(); } while (phoneCode===emailCode);
+      const emailCode=demoCodes?.emailCode ?? makeCode();
+      let phoneCode=demoCodes?.phoneCode;
+      if (!phoneCode) do { phoneCode=makeCode(); } while (phoneCode===emailCode);
       const row={contacts,until:at+ttl,attempts:0,email:digest(id,'email',emailCode),phone:digest(id,'phone',phoneCode)};
       entries.set(id,row);
       try { await deliver({emailCode,phoneCode}); }

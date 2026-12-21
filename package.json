@@ -12,7 +12,8 @@
     "test": "node --test",
     "quotes": "node src/quotes.mjs",
     "admin:setup": "node src/admin-setup.mjs",
-    "start:preview": "node src/postgres-preview-main.mjs"
+    "start:preview": "node src/postgres-preview-main.mjs",
+    "start:hosted-demo": "node src/hosted-demo-main.mjs"
   },
   "dependencies": {
     "pg": "8.23.1",

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-export function postgresRfq(db) {
+export function postgresRfq(db, { role = 'malabar_preview', fixtureOnly = false } = {}) {
   return {
     async verifyRole() {
       const { rows: [row] } = await db.query(
         "select current_user as name, current_setting('row_security') as rls"
       );
-      if (row?.name !== 'malabar_preview' || row.rls !== 'on')
-        throw new Error('The preview requires the restricted malabar_preview role.');
+      if (row?.name !== role || row.rls !== 'on')
+        throw new Error('The preview requires its restricted database role.');
       await db.query('select id from malabar.products limit 0');
     },
     async catalog() {
@@ -15,9 +15,9 @@ export function postgresRfq(db) {
         select p.id, p.sku, p.name, p.description, p.badge, p.illustration,
                c.id as category_id, c.name as category
         from malabar.products p join malabar.catalog_categories c on c.id = p.category_id
-        where p.active
+        where p.active and (not $1::boolean or left(p.id, 7) = 'sample-')
         order by lower(c.name), c.id, p.position, p.id
-      `);
+      `, [fixtureOnly]);
       const categories = new Map();
       const products = rows.map(row => {
         const { category_id, illustration, ...product } = row;
@@ -43,8 +43,9 @@ export function postgresRfq(db) {
         select $1, $2, $3, $4, $5, p.id, p.name, p.sku, $7, $8, $9, $10,
           $11::timestamptz, $11::timestamptz, transaction_timestamp(), 'local-demo'
         from malabar.products p where p.id = $6 and p.active
+          and (not $12::boolean or left(p.id, 7) = 'sample-')
       `, [reference, q.company, q.contact, q.email, q.phone, q.productId, q.quantity,
-        q.unit, q.destination, q.message, verifiedAt]);
+        q.unit, q.destination, q.message, verifiedAt, fixtureOnly]);
       return rowCount === 1 ? reference : null;
     }
   };

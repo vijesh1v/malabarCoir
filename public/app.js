@@ -15,7 +15,7 @@ const requestCodes=document.querySelector('#request-codes');
 const confirmCodes=document.querySelector('#confirm-codes');
 const codePanel=document.querySelector('#code-panel');
 const verificationState=document.querySelector('#verification-state');
-let demo=false,challengeId=null,verified=false,revision=0,busy=false,saving=false;
+let demo=false,hostedDemoCodes=null,challengeId=null,verified=false,revision=0,busy=false,saving=false;
 function sync(){
   requestCodes.disabled=!demo || busy || verified || saving;
   confirmCodes.disabled=busy || !challengeId || verified || saving;
@@ -55,7 +55,9 @@ requestCodes.addEventListener('click',async ()=>{
     challengeId=result.challengeId;codePanel.hidden=false;
     requestCodes.textContent='Generate new demo codes';
     for(const input of codeFields) input.value='';
-    verificationState.textContent='Read the two codes in the server terminal. They expire in five minutes.';
+    verificationState.textContent=hostedDemoCodes
+      ? 'Use test email code '+hostedDemoCodes.emailCode+' and test phone code '+hostedDemoCodes.phoneCode+'. No message was sent. This challenge expires in five minutes.'
+      : 'Read the two codes in the server terminal. They expire in five minutes.';
     codeFields[0].focus();
   }catch(error){if(version===revision)verificationState.textContent=error.message;}
   finally{busy=false;sync();}
@@ -80,8 +82,11 @@ confirmCodes.addEventListener('click',async ()=>{
 });
 fetch('/api/verification/status').then(async response=>{
   if(!response.ok)throw new Error();
-  demo=(await response.json()).mode==='local-demo';
-  resetVerification(demo?'Local demo: the codes appear in the server terminal.':'Buyer verification is not configured. Quote submission is disabled.');
+  const settings=await response.json();
+  hostedDemoCodes=settings.mode==='hosted-demo' ? settings.demoCodes : null;
+  demo=settings.mode==='local-demo' || Boolean(hostedDemoCodes);
+  resetVerification(hostedDemoCodes?'Private demo: use fictional contacts. Fixed test codes appear here.':
+    demo?'Local demo: the codes appear in the server terminal.':'Buyer verification is not configured. Quote submission is disabled.');
 }).catch(()=>resetVerification('Could not load buyer verification. Reload this page to try again.'));
 
 function showCategories(focus=false){

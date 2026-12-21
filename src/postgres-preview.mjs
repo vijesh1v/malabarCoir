@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { sampleArt } from './catalog-art.mjs';
 import { demoVerification, loopbackPeer, normalizeContacts } from './verification.mjs';
 import { headers, validate, readJson } from './rfq-http.mjs';
+import { privateDemoAccess } from './private-demo-access.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -26,28 +27,43 @@ function fictional(contacts) {
     && /^\+120255501\d{2}$/.test(contacts.phone);
 }
 
-export function postgresPreview(rfq, { deliverDemo, onError = () => {} }) {
-  const verification = demoVerification(deliverDemo);
+export function postgresPreview(rfq, { deliverDemo, hosted, onError = () => {} }) {
+  const access = hosted ? privateDemoAccess(hosted) : null;
+  const demoCodes = access ? { emailCode: '123456', phoneCode: '654321' } : null;
+  const verification = demoVerification(access ? () => {} : deliverDemo, Date.now, demoCodes);
   const windows = new Map();
   return createServer({ requestTimeout: 12000, headersTimeout: 8000, maxHeaderSize: 8192 }, async (req, res) => {
-    const send = (status, payload) => {
-      res.writeHead(status, { ...headers, 'Content-Type': 'application/json; charset=utf-8' });
+    const guardedHeaders = access ? { ...headers, 'X-Robots-Tag': 'noindex, nofollow',
+      'Strict-Transport-Security': 'max-age=31536000' } : headers;
+    const send = (status, payload, extra = {}) => {
+      res.writeHead(status, { ...guardedHeaders, ...extra, 'Content-Type': 'application/json; charset=utf-8' });
       res.end(req.method === 'HEAD' ? undefined : JSON.stringify(payload));
     };
     const asset = (type, body) => {
-      res.writeHead(200, { ...headers, 'Content-Type': type, 'Content-Length': body.length });
+      res.writeHead(200, { ...guardedHeaders, 'Content-Type': type, 'Content-Length': body.length });
       res.end(req.method === 'HEAD' ? undefined : body);
     };
     const path = (req.url || '').split('?')[0];
     const host = '127.0.0.1:' + req.socket.localPort;
-    const ownOrigin = 'http://' + host;
-    if (!loopbackPeer(req) || req.headers.host !== host ||
-        req.headers['sec-fetch-site'] === 'cross-site')
-      return send(403, { error: 'This preview is local only.' });
+    const ownOrigin = access?.origin ?? 'http://' + host;
+    if (access && path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD'))
+      return send(200, { status: 'ok' });
+    const crossSite = req.headers['sec-fetch-site'] === 'cross-site';
+    const topLevelDemoLink = access && path === '/' && req.method === 'GET' &&
+      req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
+    if ((crossSite && !topLevelDemoLink) ||
+        (!access && (!loopbackPeer(req) || req.headers.host !== host)) ||
+        (access && !access.isHttpsOrigin(req)))
+      return send(403, { error: 'This request is not allowed in the preview.' });
+    if (access && !access.authorized(req)) return send(401, { error: 'Private demo sign-in required.' },
+      { 'WWW-Authenticate': 'Basic realm="Malabar Coirs Private Demo", charset="UTF-8"' });
     try {
       if (req.method === 'GET' || req.method === 'HEAD') {
         if (assets.has(path)) {
           const { type, body } = assets.get(path);
+          if (access && path === '/') return asset(type, Buffer.from(body.toString('utf8')
+            .replace('Private test build', 'Private hosted demo')
+            .replace('No email or SMS is sent in local demo mode.', 'Fixed test codes only. No email or SMS is sent. Do not enter real customer data.')));
           return asset(type, body);
         }
         const match = /^\/media\/sample-catalog\/([a-z0-9-]{1,55})\.svg$/.exec(path);
@@ -58,7 +74,7 @@ export function postgresPreview(rfq, { deliverDemo, onError = () => {} }) {
       }
       if (req.method === 'GET' && path === '/api/products') return send(200, await rfq.catalog());
       if (req.method === 'GET' && path === '/api/contact') return send(200, { links: [] });
-      if (req.method === 'GET' && path === '/api/verification/status') return send(200, { mode: 'local-demo' });
+      if (req.method === 'GET' && path === '/api/verification/status') return send(200, access ? { mode: 'hosted-demo', demoCodes } : { mode: 'local-demo' });
       if (req.method !== 'POST' || !writePaths.has(path)) return send(404, { error: 'Not found.' });
       if (req.headers.origin !== ownOrigin) return send(403, { error: 'Request origin not allowed.' });
       if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')
