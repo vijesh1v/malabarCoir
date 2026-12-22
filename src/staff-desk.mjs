@@ -62,7 +62,10 @@ export function staffDesk(quotes, { origin, password, buyerPassword, now=Date.no
   }
   return async (req, res, path, common) => {
     const render = (status, body, extra={}) => {
-      res.writeHead(status, {...common, 'Content-Type':'text/html; charset=utf-8', ...extra});
+      // Chromium sends Origin: null on form POSTs governed by no-referrer.
+      // Same-origin retains the real Origin for our exact-origin checks, while
+      // still withholding the referrer entirely when navigating off-site.
+      res.writeHead(status, {...common, 'Referrer-Policy':'same-origin', 'Content-Type':'text/html; charset=utf-8', ...extra});
       res.end(req.method === 'HEAD' ? undefined : body);
     };
     const redirect = (location, extra={}) => render(303,'',{Location:location,...extra});
