@@ -78,10 +78,14 @@ test('private staff inbox accepts or declines exactly once without broadening bu
   const second=await requestQuote({...sample,email:'second@example.test',phone:'+12025550124'});
   assert.equal((await invoke('/')).status,401);
   assert.match((await invoke('/',{headers:{authorization:basic}})).text,/Staff sign-in/);
-  assert.match((await invoke('/staff',{headers:{authorization:basic}})).text,/Staff sign-in/);
+  const staffLoginPage=await invoke('/staff',{headers:{authorization:basic}});
+  assert.match(staffLoginPage.text,/Staff sign-in/);
+  assert.equal(staffLoginPage.headers['referrer-policy'],'same-origin');
+  assert.equal((await invoke('/',{headers:{authorization:basic}})).headers['referrer-policy'],'no-referrer');
   assert.doesNotMatch((await invoke('/staff')).text,new RegExp(first));
   assert.equal((await invoke('/staff',{headers:{'x-forwarded-proto':'http'}})).status,403);
   assert.equal((await post('/staff/login',{username:'staff',password:staffPassword},{origin:'https://elsewhere.test'})).status,403);
+  assert.equal((await post('/staff/login',{username:'staff',password:staffPassword},{origin:'null'})).status,403);
   assert.equal((await post('/staff/login',{username:'staff',password})).status,401);
   const login=await post('/staff/login',{username:'staff',password:staffPassword});
   assert.equal(login.status,303);
@@ -90,6 +94,7 @@ test('private staff inbox accepts or declines exactly once without broadening bu
   const cookie=setCookie.split(';')[0];
   const inbox=await invoke('/staff',{headers:{cookie}});
   assert.equal(inbox.status,200);
+  assert.equal(inbox.headers['referrer-policy'],'same-origin');
   assert.match(inbox.text,new RegExp(first));
   assert.match(inbox.text,new RegExp(second));
   assert.doesNotMatch(inbox.text,new RegExp(verifiedId));
