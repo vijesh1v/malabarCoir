@@ -27,7 +27,7 @@ function fictional(contacts) {
     && /^\+120255501\d{2}$/.test(contacts.phone);
 }
 
-export function postgresPreview(rfq, { deliverDemo, hosted, onError = () => {} }) {
+export function postgresPreview(rfq, { deliverDemo, hosted, staff, onError = () => {} }) {
   const access = hosted ? privateDemoAccess(hosted) : null;
   const demoCodes = access ? { emailCode: '123456', phoneCode: '654321' } : null;
   const verification = demoVerification(access ? () => {} : deliverDemo, Date.now, demoCodes);
@@ -49,12 +49,17 @@ export function postgresPreview(rfq, { deliverDemo, hosted, onError = () => {} }
     if (access && path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD'))
       return send(200, { status: 'ok' });
     const crossSite = req.headers['sec-fetch-site'] === 'cross-site';
-    const topLevelDemoLink = access && path === '/' && req.method === 'GET' &&
+    const staffRoute = access && staff && (path === '/staff' || path.startsWith('/staff/'));
+    const topLevelDemoLink = access && (path === '/' || (staffRoute && path === '/staff')) && req.method === 'GET' &&
       req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document';
     if ((crossSite && !topLevelDemoLink) ||
         (!access && (!loopbackPeer(req) || req.headers.host !== host)) ||
         (access && !access.isHttpsOrigin(req)))
       return send(403, { error: 'This request is not allowed in the preview.' });
+    if (staffRoute) {
+      try { return await staff(req, res, path, guardedHeaders); }
+      catch { onError(); if (!res.headersSent && !res.destroyed) return send(503, { error: 'Staff service unavailable.' }); return; }
+    }
     if (access && !access.authorized(req)) return send(401, { error: 'Private demo sign-in required.' },
       { 'WWW-Authenticate': 'Basic realm="Malabar Coirs Private Demo", charset="UTF-8"' });
     try {
@@ -62,6 +67,7 @@ export function postgresPreview(rfq, { deliverDemo, hosted, onError = () => {} }
         if (assets.has(path)) {
           const { type, body } = assets.get(path);
           if (access && path === '/') return asset(type, Buffer.from(body.toString('utf8')
+            .replace('<a href="#quote">Request a Quote</a></nav>', '<a href="#quote">Request a Quote</a>' + (staff ? '<a href="/staff">Staff sign-in</a>' : '') + '</nav>')
             .replace('Private test build', 'Private hosted demo')
             .replace('No email or SMS is sent in local demo mode.', 'Fixed test codes only. No email or SMS is sent. Do not enter real customer data.')));
           return asset(type, body);
